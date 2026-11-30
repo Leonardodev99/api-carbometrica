@@ -1,0 +1,14 @@
+import { Sequelize } from "sequelize";
+import dbConfig from "../config/database.js";
+import Usuario from "../models/Usuario.js";
+
+const models = [Usuario];
+
+const connection = new Sequelize(dbConfig);
+
+models.forEach((model) => model.init(connection));
+models.forEach((model) => model.associate?.(connection.models));
+
+console.log("[db] models inicializados:", Object.keys(connection.models));
+
+export default connection;
