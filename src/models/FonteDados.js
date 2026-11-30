@@ -74,6 +74,13 @@ export default class FonteDados extends Model {
     return this;
   }
 
+  static associate(models) {
+    this.hasMany(models.Ingrediente, {
+      foreignKey: "fonte_dados_id",
+      as: "ingredientes",
+    });
+  }
+
   // ehConfiavel(): só fontes de nível "alto" contam como confiáveis
   ehConfiavel() {
     return this.nivel_confianca === "alto";

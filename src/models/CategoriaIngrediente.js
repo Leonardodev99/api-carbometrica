@@ -36,6 +36,13 @@ export default class CategoriaIngrediente extends Model {
     return this;
   }
 
+  static associate(models) {
+    this.hasMany(models.Ingrediente, {
+      foreignKey: "categoria_id",
+      as: "ingredientes",
+    });
+  }
+
   // listarIngredientes(): devolve os ingredientes aprovados desta categoria
   async listarIngredientes() {
     return this.getIngredientes({

@@ -86,6 +86,8 @@ export default class Usuario extends Model {
 
   static associate(models) {
     this.hasOne(models.PerfilSaude, { foreignKey: "usuario_id", as: "perfil" });
+    this.hasMany(models.Ingrediente, { foreignKey: "proposto_por", as: "ingredientesPropostos" });
+    this.hasMany(models.Ingrediente, { foreignKey: "revisado_por", as: "ingredientesRevistos" });
   }
 
   podeRevisarIngredientes() {
