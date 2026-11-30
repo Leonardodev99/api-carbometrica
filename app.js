@@ -8,6 +8,7 @@ import express from "express";
 import homeRoutes from "./src/routes/homeRoutes.js";
 import usuarioRoutes from "./src/routes/usuarioRoutes.js";
 import fonteDadosRoutes from "./src/routes/fonteDadosRoutes.js";
+import categoriaIngredienteRoutes from "./src/routes/categoriaIngredienteRoutes.js";
 
 class App {
   constructor() {
@@ -25,6 +26,7 @@ class App {
     this.app.use("/", homeRoutes);
     this.app.use("/users/", usuarioRoutes);
     this.app.use("/fontes-dados", fonteDadosRoutes);
+    this.app.use("/categorias", categoriaIngredienteRoutes);
   }
 }
 
