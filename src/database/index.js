@@ -2,8 +2,9 @@ import { Sequelize } from "sequelize";
 import dbConfig from "../config/database.js";
 import Usuario from "../models/Usuario.js";
 import PerfilSaude from "../models/PerfilSaude.js";
+import FonteDados from "../models/FonteDados.js";
 
-const models = [Usuario, PerfilSaude];
+const models = [Usuario, PerfilSaude, FonteDados];
 
 const connection = new Sequelize(dbConfig);
 
