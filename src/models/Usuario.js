@@ -84,6 +84,10 @@ export default class Usuario extends Model {
     return this;
   }
 
+  static associate(models) {
+    this.hasOne(models.PerfilSaude, { foreignKey: "usuario_id", as: "perfil" });
+  }
+
   podeRevisarIngredientes() {
     return this.papel === "nutricionista" || this.papel === "admin";
   }
