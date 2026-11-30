@@ -1,6 +1,9 @@
+const x = 2;
 
+console.log(x);
 
-const x = 2
+const z = 2;
 
-console.log(x)
+const y = 3;
 
+console.log(z, y);

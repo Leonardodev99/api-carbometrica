@@ -1,6 +1,6 @@
 import js from "@eslint/js";
 import globals from "globals";
-import prettier from "eslint-config-prettier/flat";
+import prettierRecommended from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
@@ -15,8 +15,8 @@ export default defineConfig([
       "prefer-const": "error",
       "no-var": "error",
       eqeqeq: ["error", "always"],
-      "no-console": "warn",
+      "no-console": "off",
     },
   },
-  prettier,
+  prettierRecommended,
 ]);
