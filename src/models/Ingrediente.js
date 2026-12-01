@@ -140,6 +140,11 @@ export default class Ingrediente extends Model {
       foreignKey: "ingrediente_id",
       as: "sinonimos",
     });
+
+    this.hasMany(models.MedidaCaseira, {
+      foreignKey: "ingrediente_id",
+      as: "medidas",
+    });
   }
 
   // buscarPorNome(termo): procura no nome principal e nos sinónimos.
@@ -216,7 +221,7 @@ export default class Ingrediente extends Model {
   }
 
   // rejeitar(revisor, motivo): o motivo é obrigatório
-  // (ainda não há coluna para o guardar; ver nota no controller)
+  // (ainda não há coluna para o guardar)
   async rejeitar(revisor, motivo) {
     this.#exigirRevisor(revisor);
     if (!motivo || !String(motivo).trim()) {

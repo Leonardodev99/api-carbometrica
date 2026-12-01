@@ -35,6 +35,11 @@ function tratarErro(error, res) {
         erro: "Este sinónimo já existe para o ingrediente neste idioma",
       });
     }
+    if (detalhe.includes("uq_medida")) {
+      return res.status(409).json({
+        erro: "Esta medida já existe para o ingrediente",
+      });
+    }
     return res.status(409).json({ erro: "Registo duplicado" });
   }
   if (error.name === "SequelizeForeignKeyConstraintError") {
