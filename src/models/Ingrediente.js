@@ -145,6 +145,10 @@ export default class Ingrediente extends Model {
       foreignKey: "ingrediente_id",
       as: "medidas",
     });
+    this.hasMany(models.ReceitaIngrediente, {
+      foreignKey: "ingrediente_id",
+      as: "usos",
+    });
   }
 
   // buscarPorNome(termo): procura no nome principal e nos sinónimos.

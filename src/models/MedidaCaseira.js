@@ -58,6 +58,10 @@ export default class MedidaCaseira extends Model {
       foreignKey: "ingrediente_id",
       as: "ingrediente",
     });
+    this.hasMany(models.ReceitaIngrediente, {
+      foreignKey: "medida_caseira_id",
+      as: "usos",
+    });
   }
 
   // paraGramas(quantidade): ex.: 2 colheres de sopa -> 2 × gramas_equivalentes

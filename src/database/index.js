@@ -7,6 +7,8 @@ import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
 import Ingrediente from "../models/Ingrediente.js";
 import IngredienteSinonimo from "../models/IngredienteSinonimo.js";
 import MedidaCaseira from "../models/MedidaCaseira.js";
+import Receita from "../models/Receita.js";
+import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
 
 const models = [
   Usuario,
@@ -16,6 +18,8 @@ const models = [
   Ingrediente,
   IngredienteSinonimo,
   MedidaCaseira,
+  Receita,
+  ReceitaIngrediente,
 ];
 
 const connection = new Sequelize(dbConfig);
