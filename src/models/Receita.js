@@ -124,8 +124,8 @@ export default class Receita extends Model {
       foreignKey: "receita_id",
       as: "itens",
     });
-    // Ativar quando o model RegistoConsumo existir:
-    // this.hasMany(models.RegistoConsumo, { foreignKey: "receita_id", as: "consumos" });
+
+    this.hasMany(models.RegistoConsumo, { foreignKey: "receita_id", as: "consumos" });
   }
 
   // adicionarIngrediente(ing, qtd, medida): aceita instâncias ou ids

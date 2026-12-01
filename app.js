@@ -11,6 +11,7 @@ import fonteDadosRoutes from "./src/routes/fonteDadosRoutes.js";
 import categoriaIngredienteRoutes from "./src/routes/categoriaIngredienteRoutes.js";
 import ingredienteRoutes from "./src/routes/ingredienteRoutes.js";
 import receitaRoutes from "./src/routes/receitaRoutes.js";
+import registoConsumoRoutes from "./src/routes/registoConsumoRoutes.js";
 
 class App {
   constructor() {
@@ -31,6 +32,7 @@ class App {
     this.app.use("/categorias", categoriaIngredienteRoutes);
     this.app.use("/ingredientes", ingredienteRoutes);
     this.app.use("/receitas", receitaRoutes);
+    this.app.use("/consumos", registoConsumoRoutes);
   }
 }
 
