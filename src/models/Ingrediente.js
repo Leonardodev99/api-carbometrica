@@ -136,6 +136,10 @@ export default class Ingrediente extends Model {
       foreignKey: "revisado_por",
       as: "revisor",
     });
+    this.hasMany(models.IngredienteSinonimo, {
+      foreignKey: "ingrediente_id",
+      as: "sinonimos",
+    });
   }
 
   // buscarPorNome(termo): procura no nome principal e nos sinónimos.

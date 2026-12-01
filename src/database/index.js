@@ -5,8 +5,16 @@ import PerfilSaude from "../models/PerfilSaude.js";
 import FonteDados from "../models/FonteDados.js";
 import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
 import Ingrediente from "../models/Ingrediente.js";
+import IngredienteSinonimo from "../models/IngredienteSinonimo.js";
 
-const models = [Usuario, PerfilSaude, FonteDados, CategoriaIngrediente, Ingrediente];
+const models = [
+  Usuario,
+  PerfilSaude,
+  FonteDados,
+  CategoriaIngrediente,
+  Ingrediente,
+  IngredienteSinonimo,
+];
 
 const connection = new Sequelize(dbConfig);
 

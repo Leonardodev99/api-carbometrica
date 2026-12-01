@@ -27,6 +27,16 @@ function extrairDados(body) {
 }
 
 function tratarErro(error, res) {
+  if (error.name === "SequelizeUniqueConstraintError") {
+    // a restrição da migração chama-se uq_sinonimo_ingrediente_nome_idioma
+    const detalhe = error.original?.sqlMessage ?? "";
+    if (detalhe.includes("uq_sinonimo")) {
+      return res.status(409).json({
+        erro: "Este sinónimo já existe para o ingrediente neste idioma",
+      });
+    }
+    return res.status(409).json({ erro: "Registo duplicado" });
+  }
   if (error.name === "SequelizeForeignKeyConstraintError") {
     // 1451: apagar um pai referenciado; 1452: inserir um filho com pai inexistente
     if (error.original?.errno === 1451) {
