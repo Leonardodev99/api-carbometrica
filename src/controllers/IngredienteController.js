@@ -2,6 +2,8 @@ import Ingrediente, { ESTADOS_ALIMENTO, STATUS_INGREDIENTE } from "../models/Ing
 import Usuario from "../models/Usuario.js";
 import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
 import FonteDados from "../models/FonteDados.js";
+import { PASTA_IMAGENS } from "../config/multerConfig.js";
+import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
 
 // campos que o cliente pode enviar (status e revisado_por nunca vêm do corpo)
 const CAMPOS_PERMITIDOS = [
@@ -80,6 +82,29 @@ async function carregarRevisor(revisorId, res) {
     return null;
   }
   return revisor;
+}
+
+// A imagem de um ingrediente é partilhada por todos: só admin ou nutricionista a altera.
+// TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query. Com JWT, usar req.usuario.
+// Devolve o utilizador, ou null depois de já ter respondido com o erro.
+async function exigirCurador(req, res) {
+  const usuarioId = req.body?.usuario_id ?? req.query?.usuario_id;
+  if (!usuarioId) {
+    res.status(400).json({ erro: "usuario_id é obrigatório" });
+    return null;
+  }
+  const usuario = await Usuario.findByPk(usuarioId);
+  if (!usuario) {
+    res.status(404).json({ erro: "Usuário não encontrado" });
+    return null;
+  }
+  if (!usuario.podeRevisarIngredientes()) {
+    res.status(403).json({
+      erro: "Apenas nutricionistas ou administradores podem alterar a imagem de um ingrediente",
+    });
+    return null;
+  }
+  return usuario;
 }
 
 class IngredienteController {
@@ -208,7 +233,74 @@ class IngredienteController {
       if (!ingrediente) {
         return res.status(404).json({ erro: "Ingrediente não encontrado" });
       }
+      const imagem = ingrediente.imagem;
       await ingrediente.destroy();
+      await removerFicheiro(imagem, PASTA_IMAGENS); // não deixa ficheiros órfãos
+      return res.status(204).send();
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /ingredientes/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB, usuario_id)
+  // só admin ou nutricionista; substitui a imagem anterior, se existir
+  async salvarImagem(req, res) {
+    const ficheiro = req.file;
+    try {
+      if (!ficheiro) {
+        return res.status(400).json({ erro: 'Envia a imagem no campo "imagem"' });
+      }
+
+      const ingrediente = await Ingrediente.findByPk(req.params.id);
+      if (!ingrediente) {
+        await descartarCaminho(ficheiro.path);
+        return res.status(404).json({ erro: "Ingrediente não encontrado" });
+      }
+
+      const curador = await exigirCurador(req, res);
+      if (!curador) {
+        await descartarCaminho(ficheiro.path); // o multer já guardou o ficheiro
+        return undefined;
+      }
+
+      // o tipo enviado pelo cliente pode ser falso: confirma pelo conteúdo
+      if (!(await ehImagemValida(ficheiro.path))) {
+        await descartarCaminho(ficheiro.path);
+        return res
+          .status(400)
+          .json({ erro: "O ficheiro não é uma imagem válida (PNG, JPEG ou WEBP)" });
+      }
+
+      const anterior = ingrediente.imagem;
+      await ingrediente.update({ imagem: ficheiro.filename });
+      await removerFicheiro(anterior, PASTA_IMAGENS);
+
+      return res.json(ingrediente);
+    } catch (error) {
+      await descartarCaminho(ficheiro?.path);
+      return tratarErro(error, res);
+    }
+  }
+
+  // DELETE /ingredientes/:id/imagem?usuario_id=   (só admin ou nutricionista)
+  async removerImagem(req, res) {
+    try {
+      const ingrediente = await Ingrediente.findByPk(req.params.id);
+      if (!ingrediente) {
+        return res.status(404).json({ erro: "Ingrediente não encontrado" });
+      }
+
+      const curador = await exigirCurador(req, res);
+      if (!curador) return undefined;
+
+      if (!ingrediente.imagem) {
+        return res.status(404).json({ erro: "O ingrediente não tem imagem" });
+      }
+
+      const anterior = ingrediente.imagem;
+      await ingrediente.update({ imagem: null });
+      await removerFicheiro(anterior, PASTA_IMAGENS);
+
       return res.status(204).send();
     } catch (error) {
       return tratarErro(error, res);

@@ -1,4 +1,5 @@
 import { Model, DataTypes, Op } from "sequelize";
+import { urlPublica } from "../utils/url.js";
 
 export const ESTADOS_ALIMENTO = ["cru", "cozido", "seco", "frito"];
 export const STATUS_INGREDIENTE = ["pendente", "aprovado", "rejeitado"];
@@ -12,6 +13,12 @@ function decimalGetter(campo) {
 }
 
 const arredondar = (n) => Math.round(n * 100) / 100;
+
+function exigirRevisor(revisor) {
+  if (!revisor || !revisor.podeRevisarIngredientes?.()) {
+    throw new Error("Apenas nutricionistas ou administradores podem rever ingredientes");
+  }
+}
 
 export default class Ingrediente extends Model {
   static init(sequelize) {
@@ -106,6 +113,19 @@ export default class Ingrediente extends Model {
           type: DataTypes.UUID,
           allowNull: true,
         },
+        // opcional: nome do ficheiro em uploads/images
+        imagem: {
+          type: DataTypes.STRING(255),
+          allowNull: true,
+        },
+        // endereço público da imagem (null se o ingrediente não tiver imagem)
+        imagem_url: {
+          type: DataTypes.VIRTUAL(DataTypes.STRING, ["imagem"]),
+          get() {
+            const nome = this.getDataValue("imagem");
+            return nome ? urlPublica(`/images/${nome}`) : null;
+          },
+        },
       },
       {
         sequelize,
@@ -140,7 +160,6 @@ export default class Ingrediente extends Model {
       foreignKey: "ingrediente_id",
       as: "sinonimos",
     });
-
     this.hasMany(models.MedidaCaseira, {
       foreignKey: "ingrediente_id",
       as: "medidas",
@@ -218,16 +237,16 @@ export default class Ingrediente extends Model {
 
   // aprovar(revisor): só nutricionista ou admin
   async aprovar(revisor) {
-    this.#exigirRevisor(revisor);
+    exigirRevisor(revisor);
     this.status = "aprovado";
     this.revisado_por = revisor.id;
     return this.save();
   }
 
   // rejeitar(revisor, motivo): o motivo é obrigatório
-  // (ainda não há coluna para o guardar)
+  // (ainda não há coluna para o guardar; ver nota no controller)
   async rejeitar(revisor, motivo) {
-    this.#exigirRevisor(revisor);
+    exigirRevisor(revisor);
     if (!motivo || !String(motivo).trim()) {
       throw new Error("O motivo da rejeição é obrigatório");
     }
@@ -238,11 +257,5 @@ export default class Ingrediente extends Model {
 
   estaAprovado() {
     return this.status === "aprovado";
-  }
-
-  #exigirRevisor(revisor) {
-    if (!revisor || !revisor.podeRevisarIngredientes?.()) {
-      throw new Error("Apenas nutricionistas ou administradores podem rever ingredientes");
-    }
   }
 }
