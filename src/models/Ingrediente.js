@@ -113,6 +113,12 @@ export default class Ingrediente extends Model {
           type: DataTypes.UUID,
           allowNull: true,
         },
+        // motivo da rejeição (só preenchido quando status = "rejeitado")
+        motivo_rejeicao: {
+          type: DataTypes.STRING(255),
+          allowNull: true,
+          validate: { len: { args: [0, 255], msg: "O motivo deve ter no máximo 255 caracteres" } },
+        },
         // opcional: nome do ficheiro em uploads/images
         imagem: {
           type: DataTypes.STRING(255),
@@ -240,11 +246,12 @@ export default class Ingrediente extends Model {
     exigirRevisor(revisor);
     this.status = "aprovado";
     this.revisado_por = revisor.id;
+    this.motivo_rejeicao = null; // uma aprovação limpa uma rejeição anterior
     return this.save();
   }
 
   // rejeitar(revisor, motivo): o motivo é obrigatório
-  // (ainda não há coluna para o guardar; ver nota no controller)
+  // e fica guardado em motivo_rejeicao
   async rejeitar(revisor, motivo) {
     exigirRevisor(revisor);
     if (!motivo || !String(motivo).trim()) {
@@ -252,6 +259,7 @@ export default class Ingrediente extends Model {
     }
     this.status = "rejeitado";
     this.revisado_por = revisor.id;
+    this.motivo_rejeicao = String(motivo).trim();
     return this.save();
   }
 
