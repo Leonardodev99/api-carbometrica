@@ -1,4 +1,6 @@
 import { Op } from "sequelize";
+import { PASTA_IMAGENS } from "../config/multerConfig.js";
+import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
 import Receita from "../models/Receita.js";
 import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
 import Usuario from "../models/Usuario.js";
@@ -208,7 +210,9 @@ class ReceitaController {
       }
       if (!exigirDono(receita, req, res)) return undefined;
 
+      const imagem = receita.imagem;
       await receita.destroy();
+      await removerFicheiro(imagem, PASTA_IMAGENS); // não deixa ficheiros órfãos
       return res.status(204).send();
     } catch (error) {
       return tratarErro(error, res);
@@ -287,6 +291,67 @@ class ReceitaController {
         return res.status(404).json({ erro: "Ingrediente não encontrado nesta receita" });
       }
       return res.json({ receita: await totais(receita) });
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /receitas/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB, usuario_id)
+  // substitui a imagem anterior, se existir
+  async salvarImagem(req, res) {
+    const ficheiro = req.file;
+    try {
+      if (!ficheiro) {
+        return res.status(400).json({ erro: 'Envia a imagem no campo "imagem"' });
+      }
+
+      const receita = await Receita.findByPk(req.params.id);
+      if (!receita) {
+        await descartarCaminho(ficheiro.path);
+        return res.status(404).json({ erro: "Receita não encontrada" });
+      }
+      if (!exigirDono(receita, req, res)) {
+        await descartarCaminho(ficheiro.path); // o multer já guardou o ficheiro
+        return undefined;
+      }
+
+      // o tipo enviado pelo cliente pode ser falso: confirma pelo conteúdo
+      if (!(await ehImagemValida(ficheiro.path))) {
+        await descartarCaminho(ficheiro.path);
+        return res
+          .status(400)
+          .json({ erro: "O ficheiro não é uma imagem válida (PNG, JPEG ou WEBP)" });
+      }
+
+      const anterior = receita.imagem;
+      await receita.update({ imagem: ficheiro.filename });
+      await removerFicheiro(anterior, PASTA_IMAGENS);
+
+      return res.json(receita);
+    } catch (error) {
+      await descartarCaminho(ficheiro?.path);
+      return tratarErro(error, res);
+    }
+  }
+
+  // DELETE /receitas/:id/imagem?usuario_id=
+  async removerImagem(req, res) {
+    try {
+      const receita = await Receita.findByPk(req.params.id);
+      if (!receita) {
+        return res.status(404).json({ erro: "Receita não encontrada" });
+      }
+      if (!exigirDono(receita, req, res)) return undefined;
+
+      if (!receita.imagem) {
+        return res.status(404).json({ erro: "A receita não tem imagem" });
+      }
+
+      const anterior = receita.imagem;
+      await receita.update({ imagem: null });
+      await removerFicheiro(anterior, PASTA_IMAGENS);
+
+      return res.status(204).send();
     } catch (error) {
       return tratarErro(error, res);
     }

@@ -1,8 +1,9 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 
 import "./src/database/index.js";
+dotenv.config();
 
 import express from "express";
 

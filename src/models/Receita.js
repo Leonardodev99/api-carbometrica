@@ -1,4 +1,5 @@
 import { Model, DataTypes, ValidationError, ValidationErrorItem } from "sequelize";
+import { urlPublica } from "../utils/url.js";
 
 // DECIMAL chega do MySQL como string; converte para número (ou null)
 function decimalGetter(campo) {
@@ -88,6 +89,19 @@ export default class Receita extends Model {
           allowNull: false,
           defaultValue: false,
         },
+        // opcional: nome do ficheiro em uploads/images
+        imagem: {
+          type: DataTypes.STRING(255),
+          allowNull: true,
+        },
+        // caminho público da imagem (null se a receita não tiver imagem)
+        imagem_url: {
+          type: DataTypes.VIRTUAL(DataTypes.STRING, ["imagem"]),
+          get() {
+            const nome = this.getDataValue("imagem");
+            return nome ? urlPublica(`/images/${nome}`) : null;
+          },
+        },
         criada_em: {
           type: DataTypes.DATE,
           allowNull: false,
@@ -124,8 +138,8 @@ export default class Receita extends Model {
       foreignKey: "receita_id",
       as: "itens",
     });
-
-    this.hasMany(models.RegistoConsumo, { foreignKey: "receita_id", as: "consumos" });
+    // Ativar quando o model RegistoConsumo existir:
+    // this.hasMany(models.RegistoConsumo, { foreignKey: "receita_id", as: "consumos" });
   }
 
   // adicionarIngrediente(ing, qtd, medida): aceita instâncias ou ids
