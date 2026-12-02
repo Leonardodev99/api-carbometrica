@@ -1,6 +1,6 @@
-require("dotenv").config();
+import "dotenv/config";
 
-module.exports = {
+export default {
   dialect: "mysql",
   host: process.env.DATABASE_HOST,
   port: process.env.DATABASE_PORT,

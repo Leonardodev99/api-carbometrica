@@ -1,4 +1,5 @@
 import FonteDados, { NIVEIS_CONFIANCA } from "../models/FonteDados.js";
+import Usuario from "../models/Usuario.js";
 
 const CAMPOS_PERMITIDOS = ["nome", "referencia", "ano", "nivel_confianca"];
 
@@ -11,6 +12,9 @@ function extrairDados(body) {
 }
 
 function tratarErro(error, res) {
+  if (error.name === "ErroImportacao") {
+    return res.status(400).json({ erro: error.message });
+  }
   if (error.name === "SequelizeUniqueConstraintError") {
     return res.status(409).json({ erro: "Já existe uma fonte de dados com este nome" });
   }
@@ -94,6 +98,42 @@ class FonteDadosController {
 
       await fonte.update(extrairDados(req.body));
       return res.json(fonte);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /fontes-dados/:id/importar?simular=true   (multipart: ficheiro=CSV, usuario_id)
+  async importar(req, res) {
+    try {
+      const fonte = await FonteDados.findByPk(req.params.id);
+      if (!fonte) {
+        return res.status(404).json({ erro: "Fonte de dados não encontrada" });
+      }
+      if (!req.file) {
+        return res.status(400).json({ erro: 'Envia o ficheiro CSV no campo "ficheiro"' });
+      }
+
+      // TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query. Só admin importa.
+      // Com JWT, usar req.usuario.
+      const usuarioId = req.body?.usuario_id ?? req.query?.usuario_id;
+      if (!usuarioId) {
+        return res.status(400).json({ erro: "usuario_id é obrigatório" });
+      }
+      const usuario = await Usuario.findByPk(usuarioId);
+      if (!usuario) {
+        return res.status(404).json({ erro: "Usuário não encontrado" });
+      }
+      if (usuario.papel !== "admin") {
+        return res.status(403).json({ erro: "Apenas administradores podem importar dados" });
+      }
+
+      const simular = (req.query.simular ?? req.body?.simular) === "true";
+      const relatorio = await fonte.importarDados(req.file, { revisor: usuario, simular });
+
+      // nada importado e só erros: 422
+      const status = relatorio.criados === 0 && relatorio.erros.length > 0 ? 422 : 200;
+      return res.status(status).json(relatorio);
     } catch (error) {
       return tratarErro(error, res);
     }

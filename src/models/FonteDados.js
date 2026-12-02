@@ -1,4 +1,5 @@
 import { Model, DataTypes } from "sequelize";
+import { importarIngredientes } from "../services/ImportacaoService.js";
 
 export const NIVEIS_CONFIANCA = ["alto", "medio", "baixo"];
 
@@ -84,5 +85,11 @@ export default class FonteDados extends Model {
   // ehConfiavel(): só fontes de nível "alto" contam como confiáveis
   ehConfiavel() {
     return this.nivel_confianca === "alto";
+  }
+
+  // importarDados(ficheiro): importa ingredientes de um CSV para esta fonte.
+  // Devolve o relatório { criados, ignorados, erros, ... } (ver ImportacaoService).
+  async importarDados(ficheiro, opcoes = {}) {
+    return importarIngredientes(this, ficheiro, opcoes);
   }
 }
