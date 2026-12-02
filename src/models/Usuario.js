@@ -1,5 +1,6 @@
 import { Model, DataTypes } from "sequelize";
 import bcrypt from "bcryptjs";
+import { urlPublica } from "../utils/url.js";
 
 export default class Usuario extends Model {
   static init(sequelize) {
@@ -57,6 +58,19 @@ export default class Usuario extends Model {
           type: DataTypes.ENUM("usuario", "nutricionista", "admin"),
           allowNull: false,
           defaultValue: "usuario",
+        },
+        // opcional: nome do ficheiro em uploads/images
+        foto: {
+          type: DataTypes.STRING(255),
+          allowNull: true,
+        },
+        // endereço público da foto (null se o utilizador não tiver foto)
+        foto_url: {
+          type: DataTypes.VIRTUAL(DataTypes.STRING, ["foto"]),
+          get() {
+            const nome = this.getDataValue("foto");
+            return nome ? urlPublica(`/images/${nome}`) : null;
+          },
         },
         criado_em: {
           type: DataTypes.DATE,
