@@ -1,14 +1,15 @@
 import Usuario from "../models/Usuario.js";
 import PerfilSaude from "../models/PerfilSaude.js";
 
-// campos que o cliente pode enviar (usuario_id e id nunca vêm do corpo)
-const CAMPOS_PERMITIDOS = [
-  "tipo_diabetes",
-  "meta_carbo_dia_g",
-  "meta_carbo_refeicao_g",
-  "peso_kg",
-  "definido_por",
-];
+// campos que o cliente pode enviar (usuario_id, id e definido_por nunca vêm do corpo:
+// o definido_por é calculado pelo servidor, ver origemDasMetas)
+const CAMPOS_PERMITIDOS = ["tipo_diabetes", "meta_carbo_dia_g", "meta_carbo_refeicao_g", "peso_kg"];
+
+const CAMPOS_METAS = ["meta_carbo_dia_g", "meta_carbo_refeicao_g"];
+
+// "" e undefined contam como "sem valor"; números e strings numéricas comparam-se como números
+const normalizar = (valor) =>
+  valor === undefined || valor === null || valor === "" ? null : Number(valor);
 
 function extrairDados(body) {
   const dados = {};
@@ -16,6 +17,21 @@ function extrairDados(body) {
     if (body[campo] !== undefined) dados[campo] = body[campo];
   }
   return dados;
+}
+
+// Alguma das metas vai mesmo mudar com este pedido? (reenviar os mesmos valores não conta)
+function metasMudam(dados, perfil) {
+  return CAMPOS_METAS.some(
+    (campo) => campo in dados && normalizar(dados[campo]) !== normalizar(perfil?.[campo]),
+  );
+}
+
+// Quem definiu as metas, decidido pelo servidor (o cliente não escolhe):
+//  - "medico": nutricionista ou admin a definir as metas de OUTRA pessoa
+//  - "proprio": o utilizador a definir as suas próprias metas (qualquer que seja o seu papel)
+function origemDasMetas(requisitante, usuarioId) {
+  const ehOutraPessoa = requisitante.id !== usuarioId;
+  return ehOutraPessoa && requisitante.podeRevisarIngredientes() ? "medico" : "proprio";
 }
 
 function tratarErro(error, res) {
@@ -66,6 +82,12 @@ class PerfilSaudeController {
 
       const dados = extrairDados(req.body);
       let perfil = await PerfilSaude.findOne({ where: { usuario_id: usuarioId } });
+
+      // definido_por só muda quando as metas mudam, e conforme quem faz o pedido:
+      // se o paciente só atualiza o peso, as metas do médico continuam a ser do médico
+      if (metasMudam(dados, perfil)) {
+        dados.definido_por = origemDasMetas(req.usuario, usuarioId);
+      }
 
       let criado = false;
       if (perfil) {
