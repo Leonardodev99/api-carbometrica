@@ -1,6 +1,17 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import Usuario from "../models/Usuario.js";
+import RedefinicaoSenha, { VALIDADE_MINUTOS } from "../models/RedefinicaoSenha.js";
+import { enviarCodigoRedefinicao } from "../services/EmailService.js";
+
+const SENHA_MIN = 8;
+const SENHA_MAX = 72; // limite do bcrypt
+const SALT_ROUNDS = 10;
+
+const MENSAGEM_PEDIDO = "Se o email estiver registado, enviámos um código de 6 dígitos para ele.";
+const ERRO_CODIGO = "Código inválido ou expirado. Se precisares, pede um novo código.";
+
+const normalizarEmail = (email) => String(email).trim().toLowerCase();
 
 // hash falso: gasta o mesmo tempo quando o email não existe,
 // para não revelar (pelo tempo de resposta) quais emails estão registados
@@ -37,6 +48,76 @@ class AuthController {
       }
 
       return res.json({ token: gerarToken(usuario), usuario });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/esqueci-senha   { email }   (público)
+  // responde sempre o mesmo, exista o email ou não, para não revelar quem tem conta
+  async esqueciSenha(req, res) {
+    try {
+      const { email } = req.body;
+      if (!email || typeof email !== "string") {
+        return res.status(400).json({ erro: "email é obrigatório" });
+      }
+
+      const usuario = await Usuario.findOne({ where: { email: normalizarEmail(email) } });
+
+      if (usuario) {
+        const codigo = await RedefinicaoSenha.emitir(usuario); // null se pedido há menos de 1 min
+        if (codigo) {
+          // não espera pelo SMTP: a resposta tem o mesmo tempo com ou sem conta
+          enviarCodigoRedefinicao({ para: usuario.email, nome: usuario.nome, codigo }).catch(
+            (erro) => console.error("Falha ao enviar o email de redefinição:", erro.message),
+          );
+        }
+      } else {
+        await bcrypt.hash("tempo-equivalente", SALT_ROUNDS); // gasta tempo parecido
+      }
+
+      return res.json({ mensagem: MENSAGEM_PEDIDO, validade_minutos: VALIDADE_MINUTOS });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/redefinir-senha   { email, codigo, nova_senha }   (público)
+  async redefinirSenha(req, res) {
+    try {
+      const { email, codigo, nova_senha } = req.body;
+
+      if (!email || !codigo || !nova_senha) {
+        return res.status(400).json({ erro: "email, codigo e nova_senha são obrigatórios" });
+      }
+      // valida a senha ANTES de gastar uma tentativa do código
+      if (
+        typeof nova_senha !== "string" ||
+        nova_senha.length < SENHA_MIN ||
+        nova_senha.length > SENHA_MAX
+      ) {
+        return res.status(400).json({
+          erro: `A nova senha deve ter entre ${SENHA_MIN} e ${SENHA_MAX} caracteres`,
+        });
+      }
+
+      const usuario =
+        typeof email === "string"
+          ? await Usuario.findOne({ where: { email: normalizarEmail(email) } })
+          : null;
+
+      // mesma resposta para email desconhecido, código errado, expirado ou já usado
+      const valido = usuario ? await RedefinicaoSenha.consumir(usuario, String(codigo)) : false;
+      if (!valido) {
+        return res.status(400).json({ erro: ERRO_CODIGO });
+      }
+
+      await usuario.update({ senha_hash: await bcrypt.hash(nova_senha, SALT_ROUNDS) });
+      await RedefinicaoSenha.limpar(usuario);
+
+      return res.json({ mensagem: "Senha redefinida. Já podes entrar com a nova senha." });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ erro: "Erro interno do servidor" });
