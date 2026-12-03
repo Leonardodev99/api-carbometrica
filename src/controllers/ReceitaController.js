@@ -3,7 +3,6 @@ import { PASTA_IMAGENS } from "../config/multerConfig.js";
 import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
 import Receita from "../models/Receita.js";
 import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
-import Usuario from "../models/Usuario.js";
 import PerfilSaude from "../models/PerfilSaude.js";
 
 // o cliente nunca envia totais calculados, nem "publica" (usa /publicar)
@@ -29,7 +28,7 @@ function tratarErro(error, res) {
       });
     }
     return res.status(400).json({
-      erro: "usuario_id, ingrediente_id ou medida_caseira_id inválido",
+      erro: "ingrediente_id ou medida_caseira_id inválido",
     });
   }
   if (error.name === "SequelizeValidationError") {
@@ -42,29 +41,9 @@ function tratarErro(error, res) {
   return res.status(500).json({ erro: "Erro interno do servidor" });
 }
 
-// TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query.
-// Com JWT, trocar por req.usuario.id.
-function usuarioDoPedido(req) {
-  return req.body?.usuario_id ?? req.query?.usuario_id ?? null;
-}
-
-// Só o dono pode alterar a receita. Devolve true se pode continuar.
-function exigirDono(receita, req, res) {
-  const usuarioId = usuarioDoPedido(req);
-  if (!usuarioId) {
-    res.status(400).json({ erro: "usuario_id é obrigatório" });
-    return false;
-  }
-  if (receita.usuario_id !== usuarioId) {
-    res.status(403).json({ erro: "Só o autor da receita pode alterá-la" });
-    return false;
-  }
-  return true;
-}
-
 // Receitas públicas são visíveis a todos; as privadas só ao autor.
 function podeVer(receita, usuarioId) {
-  return receita.publica || (usuarioId && receita.usuario_id === usuarioId);
+  return receita.publica || receita.usuario_id === usuarioId;
 }
 
 async function totais(receita) {
@@ -76,20 +55,22 @@ async function totais(receita) {
   };
 }
 
+// O login (auth) é exigido em todas as rotas. Nos métodos "só o autor", o middleware
+// carregarReceitaDoAutor já verificou o autor e deixou a receita em req.receita.
 class ReceitaController {
   // POST /receitas
   async store(req, res) {
     try {
       const dados = extrairDados(req.body);
-      const usuarioId = usuarioDoPedido(req);
 
-      if (!usuarioId || !dados.nome) {
-        return res.status(400).json({ erro: "usuario_id e nome são obrigatórios" });
+      if (!dados.nome) {
+        return res.status(400).json({ erro: "nome é obrigatório" });
       }
 
+      // o autor é sempre o utilizador autenticado
       const receita = await Receita.create({
         ...dados,
-        usuario_id: usuarioId,
+        usuario_id: req.usuario.id,
         publica: false,
       });
       return res.status(201).json(receita);
@@ -98,18 +79,18 @@ class ReceitaController {
     }
   }
 
-  // GET /receitas?q=&usuario_id=&page=&limit=
-  // sem usuario_id: só receitas públicas. Com usuario_id: as públicas e as dele.
+  // GET /receitas?q=&minhas=true&page=&limit=
+  // devolve as receitas públicas e as do próprio; com minhas=true, só as do próprio.
   async index(req, res) {
     try {
-      const { q } = req.query;
-      const usuarioId = usuarioDoPedido(req);
+      const { q, minhas } = req.query;
+      const usuarioId = req.usuario.id;
 
       const where = {};
-      if (usuarioId) {
-        where[Op.or] = [{ publica: true }, { usuario_id: usuarioId }];
+      if (minhas === "true") {
+        where.usuario_id = usuarioId;
       } else {
-        where.publica = true;
+        where[Op.or] = [{ publica: true }, { usuario_id: usuarioId }];
       }
       if (q) {
         const padrao = `%${String(q)
@@ -142,7 +123,7 @@ class ReceitaController {
     }
   }
 
-  // GET /receitas/:id?usuario_id=   (com usuario_id calcula também a % da meta)
+  // GET /receitas/:id   (calcula também a % da meta do utilizador autenticado)
   async show(req, res) {
     try {
       const receita = await Receita.findByPk(req.params.id, {
@@ -157,20 +138,14 @@ class ReceitaController {
           },
         ],
       });
-      if (!receita) {
+
+      // receita privada de outra pessoa: responde como se não existisse
+      if (!receita || !podeVer(receita, req.usuario.id)) {
         return res.status(404).json({ erro: "Receita não encontrada" });
       }
 
-      const usuarioId = usuarioDoPedido(req);
-      if (!podeVer(receita, usuarioId)) {
-        return res.status(403).json({ erro: "Esta receita é privada" });
-      }
-
-      let percentagem = null;
-      if (usuarioId) {
-        const perfil = await PerfilSaude.findOne({ where: { usuario_id: usuarioId } });
-        percentagem = receita.calcularPercentagemDaMeta(perfil);
-      }
+      const perfil = await PerfilSaude.findOne({ where: { usuario_id: req.usuario.id } });
+      const percentagem = receita.calcularPercentagemDaMeta(perfil);
 
       return res.json({
         ...receita.toJSON(),
@@ -182,14 +157,10 @@ class ReceitaController {
     }
   }
 
-  // PUT /receitas/:id   (também aceita "publica": false para tornar privada)
+  // PUT /receitas/:id   (só o autor; também aceita "publica": false para tornar privada)
   async update(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       const dados = extrairDados(req.body);
       if (req.body.publica === false) dados.publica = false;
@@ -201,14 +172,10 @@ class ReceitaController {
     }
   }
 
-  // DELETE /receitas/:id?usuario_id=
+  // DELETE /receitas/:id   (só o autor)
   async destroy(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       const imagem = receita.imagem;
       await receita.destroy();
@@ -219,15 +186,11 @@ class ReceitaController {
     }
   }
 
-  // POST /receitas/:id/ingredientes
-  // { usuario_id, ingrediente_id, quantidade, medida_caseira_id? }
+  // POST /receitas/:id/ingredientes   (só o autor)
+  // { ingrediente_id, quantidade, medida_caseira_id? }
   async adicionarIngrediente(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       const { ingrediente_id, quantidade, medida_caseira_id } = req.body;
       if (!ingrediente_id || quantidade === undefined) {
@@ -245,15 +208,11 @@ class ReceitaController {
     }
   }
 
-  // PUT /receitas/:id/ingredientes/:itemId
-  // { usuario_id, quantidade, medida_caseira_id? }
+  // PUT /receitas/:id/ingredientes/:itemId   (só o autor)
+  // { quantidade, medida_caseira_id? }
   async alterarIngrediente(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       const item = await ReceitaIngrediente.findOne({
         where: { id: req.params.itemId, receita_id: receita.id },
@@ -277,14 +236,10 @@ class ReceitaController {
     }
   }
 
-  // DELETE /receitas/:id/ingredientes/:itemId?usuario_id=
+  // DELETE /receitas/:id/ingredientes/:itemId   (só o autor)
   async removerIngrediente(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       const removido = await receita.removerIngrediente(req.params.itemId);
       if (!removido) {
@@ -296,7 +251,7 @@ class ReceitaController {
     }
   }
 
-  // POST /receitas/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB, usuario_id)
+  // POST /receitas/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB) — só o autor
   // substitui a imagem anterior, se existir
   async salvarImagem(req, res) {
     const ficheiro = req.file;
@@ -305,15 +260,7 @@ class ReceitaController {
         return res.status(400).json({ erro: 'Envia a imagem no campo "imagem"' });
       }
 
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        await descartarCaminho(ficheiro.path);
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) {
-        await descartarCaminho(ficheiro.path); // o multer já guardou o ficheiro
-        return undefined;
-      }
+      const receita = req.receita; // o autor já foi verificado na rota, antes do multer
 
       // o tipo enviado pelo cliente pode ser falso: confirma pelo conteúdo
       if (!(await ehImagemValida(ficheiro.path))) {
@@ -334,14 +281,10 @@ class ReceitaController {
     }
   }
 
-  // DELETE /receitas/:id/imagem?usuario_id=
+  // DELETE /receitas/:id/imagem   (só o autor)
   async removerImagem(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       if (!receita.imagem) {
         return res.status(404).json({ erro: "A receita não tem imagem" });
@@ -357,14 +300,10 @@ class ReceitaController {
     }
   }
 
-  // POST /receitas/:id/publicar   { usuario_id }
+  // POST /receitas/:id/publicar   (só o autor)
   async publicar(req, res) {
     try {
-      const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
-        return res.status(404).json({ erro: "Receita não encontrada" });
-      }
-      if (!exigirDono(receita, req, res)) return undefined;
+      const receita = req.receita;
 
       await receita.tornarPublica();
       return res.json(receita);
@@ -373,27 +312,15 @@ class ReceitaController {
     }
   }
 
-  // POST /receitas/:id/duplicar   { usuario_id }  -> cópia privada para esse utilizador
+  // POST /receitas/:id/duplicar  -> cópia privada para o utilizador autenticado
   async duplicar(req, res) {
     try {
       const receita = await Receita.findByPk(req.params.id);
-      if (!receita) {
+      if (!receita || !podeVer(receita, req.usuario.id)) {
         return res.status(404).json({ erro: "Receita não encontrada" });
       }
 
-      const usuarioId = usuarioDoPedido(req);
-      if (!usuarioId) {
-        return res.status(400).json({ erro: "usuario_id é obrigatório" });
-      }
-      const usuario = await Usuario.findByPk(usuarioId);
-      if (!usuario) {
-        return res.status(404).json({ erro: "Usuário não encontrado" });
-      }
-      if (!podeVer(receita, usuarioId)) {
-        return res.status(403).json({ erro: "Esta receita é privada" });
-      }
-
-      const copia = await receita.duplicar(usuario);
+      const copia = await receita.duplicar(req.usuario);
       return res.status(201).json(copia);
     } catch (error) {
       return tratarErro(error, res);

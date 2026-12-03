@@ -2,17 +2,29 @@ import { Router } from "express";
 import UsuarioController from "../controllers/UsuarioController.js";
 import perfilSaudeRoutes from "./perfilSaudeRoutes.js";
 import { uploadImagem } from "../middlewares/upload.js";
+import auth from "../middlewares/auth.js";
+import exigirPapel from "../middlewares/papel.js";
+import { proprioOuAdmin } from "../middlewares/acesso.js";
 
 const router = Router();
 
+// público: criar conta
 router.post("/", UsuarioController.store);
-router.get("/", UsuarioController.index);
-router.get("/:id", UsuarioController.show);
-router.put("/:id", UsuarioController.update);
-router.put("/:id/senha", UsuarioController.updatePassword);
-router.post("/:id/foto", uploadImagem.single("foto"), UsuarioController.salvarFoto);
-router.delete("/:id/foto", UsuarioController.removerFoto);
-router.use("/:usuarioId/perfil", perfilSaudeRoutes);
-router.delete("/:id", UsuarioController.destroy);
+
+// ações pessoais: "me" é o utilizador do token (não há id para enviar nem para falsificar).
+// Têm de vir ANTES das rotas /:id, senão o Express trataria "me" como um id.
+router.put("/me/senha", auth, UsuarioController.updatePassword);
+router.post("/me/foto", auth, uploadImagem.single("foto"), UsuarioController.salvarFoto);
+router.delete("/me/foto", auth, UsuarioController.removerFoto);
+
+// só admin
+router.get("/", auth, exigirPapel("admin"), UsuarioController.index);
+router.put("/:id/papel", auth, exigirPapel("admin"), UsuarioController.atualizarPapel);
+
+// o próprio ou admin
+router.get("/:id", auth, proprioOuAdmin(), UsuarioController.show);
+router.put("/:id", auth, proprioOuAdmin(), UsuarioController.update);
+router.delete("/:id", auth, proprioOuAdmin(), UsuarioController.destroy);
+router.use("/:usuarioId/perfil", auth, proprioOuAdmin("usuarioId"), perfilSaudeRoutes);
 
 export default router;

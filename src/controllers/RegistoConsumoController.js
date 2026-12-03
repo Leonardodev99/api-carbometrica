@@ -1,6 +1,6 @@
 import { Op } from "sequelize";
 import RegistoConsumo, { REFEICOES } from "../models/RegistoConsumo.js";
-import Usuario from "../models/Usuario.js";
+import Receita from "../models/Receita.js";
 import PerfilSaude from "../models/PerfilSaude.js";
 
 const LIMITE_POR_PAGINA = 20;
@@ -10,7 +10,7 @@ const arredondar = (n) => Math.round(n * 100) / 100;
 
 function tratarErro(error, res) {
   if (error.name === "SequelizeForeignKeyConstraintError") {
-    return res.status(400).json({ erro: "usuario_id ou receita_id inválido" });
+    return res.status(400).json({ erro: "receita_id inválido" });
   }
   if (error.name === "SequelizeValidationError") {
     return res.status(400).json({
@@ -22,24 +22,15 @@ function tratarErro(error, res) {
   return res.status(500).json({ erro: "Erro interno do servidor" });
 }
 
-// TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query.
-// Com JWT, trocar por req.usuario.id.
-function usuarioDoPedido(req) {
-  return req.body?.usuario_id ?? req.query?.usuario_id ?? null;
-}
-
-// só o dono vê ou altera um registo
-function exigirDono(registo, req, res) {
-  const usuarioId = usuarioDoPedido(req);
-  if (!usuarioId) {
-    res.status(400).json({ erro: "usuario_id é obrigatório" });
-    return false;
+// Os consumos são pessoais: cada utilizador só vê e altera os seus (req.usuario, do token).
+// Um registo de outra pessoa responde 404, como se não existisse.
+async function carregarMeu(req, res, opcoes) {
+  const registo = await RegistoConsumo.findByPk(req.params.id, opcoes);
+  if (!registo || registo.usuario_id !== req.usuario.id) {
+    res.status(404).json({ erro: "Registo não encontrado" });
+    return null;
   }
-  if (registo.usuario_id !== usuarioId) {
-    res.status(403).json({ erro: "Este registo pertence a outro utilizador" });
-    return false;
-  }
-  return true;
+  return registo;
 }
 
 // "YYYY-MM-DD" válido?
@@ -83,15 +74,15 @@ async function resumoDoDia(usuarioId, data) {
 
 class RegistoConsumoController {
   // POST /consumos
-  // { usuario_id, refeicao, receita_id?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
+  // { refeicao, receita_id?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
   // com receita_id, os carboidratos são calculados; sem receita, carbo_consumido_g é obrigatório
   async store(req, res) {
     try {
-      const usuarioId = usuarioDoPedido(req);
+      const usuarioId = req.usuario.id; // o dono é sempre o utilizador autenticado
       const { refeicao, receita_id, porcoes_consumidas, data_hora, carbo_consumido_g } = req.body;
 
-      if (!usuarioId || !refeicao) {
-        return res.status(400).json({ erro: "usuario_id e refeicao são obrigatórios" });
+      if (!refeicao) {
+        return res.status(400).json({ erro: "refeicao é obrigatória" });
       }
       if (!receita_id && carbo_consumido_g === undefined) {
         return res.status(400).json({
@@ -99,9 +90,12 @@ class RegistoConsumoController {
         });
       }
 
-      const usuario = await Usuario.findByPk(usuarioId);
-      if (!usuario) {
-        return res.status(404).json({ erro: "Usuário não encontrado" });
+      // só se pode registar uma receita pública ou própria (senão revelaria receitas privadas)
+      if (receita_id) {
+        const receita = await Receita.findByPk(receita_id);
+        if (!receita || !(receita.publica || receita.usuario_id === usuarioId)) {
+          return res.status(404).json({ erro: "Receita não encontrada" });
+        }
       }
 
       const registo = await RegistoConsumo.create({
@@ -135,16 +129,12 @@ class RegistoConsumoController {
     }
   }
 
-  // GET /consumos?usuario_id=&data=YYYY-MM-DD | &de=YYYY-MM-DD&ate=YYYY-MM-DD&refeicao=&page=&limit=
+  // GET /consumos?data=YYYY-MM-DD | &de=YYYY-MM-DD&ate=YYYY-MM-DD&refeicao=&page=&limit=
+  // só os registos do utilizador autenticado
   async index(req, res) {
     try {
-      const usuarioId = usuarioDoPedido(req);
-      if (!usuarioId) {
-        return res.status(400).json({ erro: "usuario_id é obrigatório" });
-      }
-
       const { data, de, ate, refeicao } = req.query;
-      const where = { usuario_id: usuarioId };
+      const where = { usuario_id: req.usuario.id };
 
       if (refeicao !== undefined) {
         if (!REFEICOES.includes(refeicao)) {
@@ -195,35 +185,27 @@ class RegistoConsumoController {
     }
   }
 
-  // GET /consumos/resumo?usuario_id=&data=YYYY-MM-DD   (por omissão, hoje)
+  // GET /consumos/resumo?data=YYYY-MM-DD   (por omissão, hoje)
   async resumo(req, res) {
     try {
-      const usuarioId = usuarioDoPedido(req);
-      if (!usuarioId) {
-        return res.status(400).json({ erro: "usuario_id é obrigatório" });
-      }
-
       const { data } = req.query;
       if (data !== undefined && !dataValida(data)) {
         return res.status(400).json({ erro: "data deve ter o formato YYYY-MM-DD" });
       }
 
-      return res.json(await resumoDoDia(usuarioId, data ?? new Date()));
+      return res.json(await resumoDoDia(req.usuario.id, data ?? new Date()));
     } catch (error) {
       return tratarErro(error, res);
     }
   }
 
-  // GET /consumos/:id?usuario_id=
+  // GET /consumos/:id
   async show(req, res) {
     try {
-      const registo = await RegistoConsumo.findByPk(req.params.id, {
+      const registo = await carregarMeu(req, res, {
         include: [{ association: "receita", attributes: ["id", "nome"] }],
       });
-      if (!registo) {
-        return res.status(404).json({ erro: "Registo não encontrado" });
-      }
-      if (!exigirDono(registo, req, res)) return undefined;
+      if (!registo) return undefined;
 
       return res.json(registo);
     } catch (error) {
@@ -231,15 +213,12 @@ class RegistoConsumoController {
     }
   }
 
-  // PUT /consumos/:id   { usuario_id, refeicao?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
+  // PUT /consumos/:id   { refeicao?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
   // carbo_consumido_g só pode ser alterado em registos sem receita
   async update(req, res) {
     try {
-      const registo = await RegistoConsumo.findByPk(req.params.id);
-      if (!registo) {
-        return res.status(404).json({ erro: "Registo não encontrado" });
-      }
-      if (!exigirDono(registo, req, res)) return undefined;
+      const registo = await carregarMeu(req, res);
+      if (!registo) return undefined;
 
       const { refeicao, porcoes_consumidas, data_hora, carbo_consumido_g } = req.body;
       await registo.update({
@@ -255,14 +234,11 @@ class RegistoConsumoController {
     }
   }
 
-  // DELETE /consumos/:id?usuario_id=
+  // DELETE /consumos/:id
   async destroy(req, res) {
     try {
-      const registo = await RegistoConsumo.findByPk(req.params.id);
-      if (!registo) {
-        return res.status(404).json({ erro: "Registo não encontrado" });
-      }
-      if (!exigirDono(registo, req, res)) return undefined;
+      const registo = await carregarMeu(req, res);
+      if (!registo) return undefined;
 
       await registo.destroy();
       return res.status(204).send();

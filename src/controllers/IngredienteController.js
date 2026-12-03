@@ -1,5 +1,4 @@
 import Ingrediente, { ESTADOS_ALIMENTO, STATUS_INGREDIENTE } from "../models/Ingrediente.js";
-import Usuario from "../models/Usuario.js";
 import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
 import FonteDados from "../models/FonteDados.js";
 import { PASTA_IMAGENS } from "../config/multerConfig.js";
@@ -52,7 +51,7 @@ function tratarErro(error, res) {
       });
     }
     return res.status(400).json({
-      erro: "categoria_id, fonte_dados_id ou utilizador inválido",
+      erro: "categoria_id ou fonte_dados_id inválido",
     });
   }
   if (error.name === "SequelizeValidationError") {
@@ -65,46 +64,34 @@ function tratarErro(error, res) {
   return res.status(500).json({ erro: "Erro interno do servidor" });
 }
 
-async function carregarRevisor(revisorId, res) {
-  if (!revisorId) {
-    res.status(400).json({ erro: "revisor_id é obrigatório" });
+//  - editar/apagar/sinónimos/medidas: quem revê, ou o proponente enquanto "pendente"
+const ehCurador = (usuario) => usuario.podeRevisarIngredientes();
+const podeVer = (usuario, ing) =>
+  ing.status === "aprovado" || ehCurador(usuario) || ing.proposto_por === usuario.id;
+const podeEditar = (usuario, ing) =>
+  ehCurador(usuario) || (ing.proposto_por === usuario.id && ing.status === "pendente");
+
+// Devolve o ingrediente, ou null depois de já ter respondido com o erro.
+// Quem não o pode ver recebe 404 (não revela que existe).
+async function carregarVisivel(req, res, opcoes) {
+  const ingrediente = await Ingrediente.findByPk(req.params.id, opcoes);
+  if (!ingrediente || !podeVer(req.usuario, ingrediente)) {
+    res.status(404).json({ erro: "Ingrediente não encontrado" });
     return null;
   }
-  const revisor = await Usuario.findByPk(revisorId);
-  if (!revisor) {
-    res.status(404).json({ erro: "Revisor não encontrado" });
-    return null;
-  }
-  if (!revisor.podeRevisarIngredientes()) {
-    res.status(403).json({
-      erro: "Apenas nutricionistas ou administradores podem rever ingredientes",
-    });
-    return null;
-  }
-  return revisor;
+  return ingrediente;
 }
 
-// A imagem de um ingrediente é partilhada por todos: só admin ou nutricionista a altera.
-// TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query. Com JWT, usar req.usuario.
-// Devolve o utilizador, ou null depois de já ter respondido com o erro.
-async function exigirCurador(req, res) {
-  const usuarioId = req.body?.usuario_id ?? req.query?.usuario_id;
-  if (!usuarioId) {
-    res.status(400).json({ erro: "usuario_id é obrigatório" });
-    return null;
-  }
-  const usuario = await Usuario.findByPk(usuarioId);
-  if (!usuario) {
-    res.status(404).json({ erro: "Usuário não encontrado" });
-    return null;
-  }
-  if (!usuario.podeRevisarIngredientes()) {
+async function carregarEditavel(req, res) {
+  const ingrediente = await carregarVisivel(req, res);
+  if (!ingrediente) return null;
+  if (!podeEditar(req.usuario, ingrediente)) {
     res.status(403).json({
-      erro: "Apenas nutricionistas ou administradores podem alterar a imagem de um ingrediente",
+      erro: "Sem permissão: só nutricionistas, administradores ou o proponente (enquanto pendente) podem alterar este ingrediente",
     });
     return null;
   }
-  return usuario;
+  return ingrediente;
 }
 
 class IngredienteController {
@@ -119,11 +106,11 @@ class IngredienteController {
         });
       }
 
-      // TEMPORÁRIO (sem JWT): o proponente vem do corpo. Com JWT, usar req.usuario.id
+      // o proponente é sempre o utilizador autenticado
       const ingrediente = await Ingrediente.create({
         ...dados,
         status: "pendente",
-        proposto_por: req.body.proposto_por ?? null,
+        proposto_por: req.usuario.id,
       });
 
       return res.status(201).json(ingrediente);
@@ -148,12 +135,16 @@ class IngredienteController {
         });
       }
 
+      // pendentes e rejeitados: quem não revê só vê as suas próprias propostas
+      const soMeus = status !== "aprovado" && !ehCurador(req.usuario);
+
       // pesquisa por texto: nome principal e sinónimos (sem paginação)
       if (q) {
         let resultados = await Ingrediente.buscarPorNome(q, {
           apenasAprovados: status === "aprovado",
         });
         resultados = resultados.filter((i) => i.status === status);
+        if (soMeus) resultados = resultados.filter((i) => i.proposto_por === req.usuario.id);
         if (categoria_id) resultados = resultados.filter((i) => i.categoria_id === categoria_id);
         if (estado) resultados = resultados.filter((i) => i.estado === estado);
         if (origem_angola !== undefined) {
@@ -163,6 +154,7 @@ class IngredienteController {
       }
 
       const where = { status };
+      if (soMeus) where.proposto_por = req.usuario.id;
       if (categoria_id) where.categoria_id = categoria_id;
       if (estado) where.estado = estado;
       if (origem_angola !== undefined) where.origem_angola = origem_angola === "true";
@@ -194,7 +186,7 @@ class IngredienteController {
   // GET /ingredientes/:id
   async show(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id, {
+      const ingrediente = await carregarVisivel(req, res, {
         include: [
           { model: CategoriaIngrediente, as: "categoria" },
           { model: FonteDados, as: "fonte" },
@@ -202,9 +194,7 @@ class IngredienteController {
           { association: "medidas" },
         ],
       });
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      if (!ingrediente) return undefined;
       return res.json(ingrediente);
     } catch (error) {
       return tratarErro(error, res);
@@ -214,10 +204,8 @@ class IngredienteController {
   // PUT /ingredientes/:id
   async update(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id);
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      const ingrediente = await carregarEditavel(req, res);
+      if (!ingrediente) return undefined;
 
       await ingrediente.update(extrairDados(req.body));
       return res.json(ingrediente);
@@ -229,10 +217,8 @@ class IngredienteController {
   // DELETE /ingredientes/:id
   async destroy(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id);
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      const ingrediente = await carregarEditavel(req, res);
+      if (!ingrediente) return undefined;
       const imagem = ingrediente.imagem;
       await ingrediente.destroy();
       await removerFicheiro(imagem, PASTA_IMAGENS); // não deixa ficheiros órfãos
@@ -242,8 +228,8 @@ class IngredienteController {
     }
   }
 
-  // POST /ingredientes/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB, usuario_id)
-  // só admin ou nutricionista; substitui a imagem anterior, se existir
+  // POST /ingredientes/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB)
+  // só admin ou nutricionista (garantido na rota, antes do multer);
   async salvarImagem(req, res) {
     const ficheiro = req.file;
     try {
@@ -255,12 +241,6 @@ class IngredienteController {
       if (!ingrediente) {
         await descartarCaminho(ficheiro.path);
         return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
-
-      const curador = await exigirCurador(req, res);
-      if (!curador) {
-        await descartarCaminho(ficheiro.path); // o multer já guardou o ficheiro
-        return undefined;
       }
 
       // o tipo enviado pelo cliente pode ser falso: confirma pelo conteúdo
@@ -282,16 +262,13 @@ class IngredienteController {
     }
   }
 
-  // DELETE /ingredientes/:id/imagem?usuario_id=   (só admin ou nutricionista)
+  // DELETE /ingredientes/:id/imagem   (só admin ou nutricionista)
   async removerImagem(req, res) {
     try {
       const ingrediente = await Ingrediente.findByPk(req.params.id);
       if (!ingrediente) {
         return res.status(404).json({ erro: "Ingrediente não encontrado" });
       }
-
-      const curador = await exigirCurador(req, res);
-      if (!curador) return undefined;
 
       if (!ingrediente.imagem) {
         return res.status(404).json({ erro: "O ingrediente não tem imagem" });
@@ -307,7 +284,7 @@ class IngredienteController {
     }
   }
 
-  // POST /ingredientes/:id/aprovar   { revisor_id }
+  // POST /ingredientes/:id/aprovar   (só admin ou nutricionista; o revisor é quem faz o pedido)
   async aprovar(req, res) {
     try {
       const ingrediente = await Ingrediente.findByPk(req.params.id);
@@ -315,18 +292,14 @@ class IngredienteController {
         return res.status(404).json({ erro: "Ingrediente não encontrado" });
       }
 
-      // TEMPORÁRIO (sem JWT): o revisor vem do corpo. Com JWT, usar req.usuario
-      const revisor = await carregarRevisor(req.body.revisor_id, res);
-      if (!revisor) return undefined;
-
-      await ingrediente.aprovar(revisor);
+      await ingrediente.aprovar(req.usuario);
       return res.json(ingrediente);
     } catch (error) {
       return tratarErro(error, res);
     }
   }
 
-  // POST /ingredientes/:id/rejeitar   { revisor_id, motivo }
+  // POST /ingredientes/:id/rejeitar   { motivo }   (só admin ou nutricionista)
   async rejeitar(req, res) {
     try {
       const ingrediente = await Ingrediente.findByPk(req.params.id);
@@ -339,10 +312,7 @@ class IngredienteController {
         return res.status(400).json({ erro: "O motivo da rejeição é obrigatório" });
       }
 
-      const revisor = await carregarRevisor(req.body.revisor_id, res);
-      if (!revisor) return undefined;
-
-      await ingrediente.rejeitar(revisor, motivo);
+      await ingrediente.rejeitar(req.usuario, motivo);
       return res.json(ingrediente);
     } catch (error) {
       return tratarErro(error, res);
@@ -352,10 +322,8 @@ class IngredienteController {
   // GET /ingredientes/:id/calcular?gramas=150
   async calcular(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id);
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      const ingrediente = await carregarVisivel(req, res);
+      if (!ingrediente) return undefined;
 
       const gramas = Number(req.query.gramas);
       if (!req.query.gramas || Number.isNaN(gramas) || gramas <= 0) {
@@ -378,10 +346,8 @@ class IngredienteController {
   // POST /ingredientes/:id/sinonimos   { nome, idioma }
   async adicionarSinonimo(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id);
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      const ingrediente = await carregarEditavel(req, res);
+      if (!ingrediente) return undefined;
 
       const { nome, idioma } = req.body;
       if (!nome) {
@@ -398,10 +364,8 @@ class IngredienteController {
   // POST /ingredientes/:id/medidas   { descricao, gramas_equivalentes }
   async adicionarMedida(req, res) {
     try {
-      const ingrediente = await Ingrediente.findByPk(req.params.id);
-      if (!ingrediente) {
-        return res.status(404).json({ erro: "Ingrediente não encontrado" });
-      }
+      const ingrediente = await carregarEditavel(req, res);
+      if (!ingrediente) return undefined;
 
       const { descricao, gramas_equivalentes } = req.body;
       if (!descricao || gramas_equivalentes === undefined) {

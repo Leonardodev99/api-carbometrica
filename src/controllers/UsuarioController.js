@@ -25,25 +25,9 @@ function tratarErro(error, res) {
   return res.status(500).json({ erro: "Erro interno do servidor" });
 }
 
-// A foto é pessoal: só o próprio utilizador a altera.
-// TEMPORÁRIO (sem JWT): quem faz o pedido vem em usuario_id (corpo ou query).
-// Com JWT, trocar por: req.usuario.id !== req.params.id
-// Devolve true se pode continuar; caso contrário já respondeu com o erro.
-function exigirProprioUsuario(req, res) {
-  const solicitante = req.body?.usuario_id ?? req.query?.usuario_id;
-  if (!solicitante) {
-    res.status(400).json({ erro: "usuario_id é obrigatório" });
-    return false;
-  }
-  if (solicitante !== req.params.id) {
-    res.status(403).json({ erro: "Só podes alterar a tua própria foto" });
-    return false;
-  }
-  return true;
-}
-
+// Quem pode chamar cada método é decidido nas rotas (auth, soProprio, proprioOuAdmin, exigirPapel).
 class UsuarioController {
-  // POST /users — registar
+  // POST /users — registar (público)
   async store(req, res) {
     try {
       const { nome, email, senha } = req.body;
@@ -68,7 +52,7 @@ class UsuarioController {
     }
   }
 
-  // GET /users
+  // GET /users — só admin
   async index(req, res) {
     try {
       const usuarios = await Usuario.findAll({
@@ -81,7 +65,7 @@ class UsuarioController {
     }
   }
 
-  // GET /users/:id
+  // GET /users/:id — o próprio ou admin
   async show(req, res) {
     try {
       const usuario = await Usuario.findByPk(req.params.id, {
@@ -96,7 +80,7 @@ class UsuarioController {
     }
   }
 
-  // PUT /users/:id — atualiza nome e email
+  // PUT /users/:id — atualiza nome e email (o próprio ou admin)
   async update(req, res) {
     try {
       const usuario = await Usuario.findByPk(req.params.id);
@@ -116,7 +100,7 @@ class UsuarioController {
     }
   }
 
-  // PUT /users/:id/senha — alterarSenha(atual, nova)
+  // PUT /users/me/senha — alterarSenha(atual, nova): muda a senha de quem tem o token
   async updatePassword(req, res) {
     try {
       const { senha_atual, nova_senha } = req.body;
@@ -130,7 +114,7 @@ class UsuarioController {
         });
       }
 
-      const usuario = await Usuario.findByPk(req.params.id);
+      const usuario = await Usuario.findByPk(req.usuario.id);
       if (!usuario) {
         return res.status(404).json({ erro: "Usuário não encontrado" });
       }
@@ -146,8 +130,37 @@ class UsuarioController {
     }
   }
 
-  // POST /users/:id/foto   (multipart: foto=PNG/JPEG/WEBP até 5 MB, usuario_id)
-  // só o próprio utilizador; substitui a foto anterior, se existir
+  // PUT /users/:id/papel   { papel }   — só admin
+  async atualizarPapel(req, res) {
+    try {
+      const { papel } = req.body;
+      const papeisValidos = Usuario.getAttributes().papel.values;
+
+      if (!papeisValidos.includes(papel)) {
+        return res.status(400).json({
+          erro: `papel deve ser um de: ${papeisValidos.join(", ")}`,
+        });
+      }
+
+      // evita que o último admin se despromova e deixe o sistema sem admin
+      if (req.params.id === req.usuario.id) {
+        return res.status(400).json({ erro: "Não podes alterar o teu próprio papel" });
+      }
+
+      const usuario = await Usuario.findByPk(req.params.id);
+      if (!usuario) {
+        return res.status(404).json({ erro: "Usuário não encontrado" });
+      }
+
+      await usuario.update({ papel });
+      return res.json(usuario);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /users/me/foto   (multipart: foto=PNG/JPEG/WEBP até 5 MB)
+  // é sempre a foto de quem tem o token; substitui a anterior, se existir
   async salvarFoto(req, res) {
     const ficheiro = req.file;
     try {
@@ -155,15 +168,10 @@ class UsuarioController {
         return res.status(400).json({ erro: 'Envia a imagem no campo "foto"' });
       }
 
-      const usuario = await Usuario.findByPk(req.params.id);
+      const usuario = await Usuario.findByPk(req.usuario.id);
       if (!usuario) {
         await descartarCaminho(ficheiro.path);
         return res.status(404).json({ erro: "Usuário não encontrado" });
-      }
-
-      if (!exigirProprioUsuario(req, res)) {
-        await descartarCaminho(ficheiro.path); // o multer já guardou o ficheiro
-        return undefined;
       }
 
       // o tipo enviado pelo cliente pode ser falso: confirma pelo conteúdo
@@ -185,15 +193,13 @@ class UsuarioController {
     }
   }
 
-  // DELETE /users/:id/foto?usuario_id=   (só o próprio utilizador)
+  // DELETE /users/me/foto — remove a foto de quem tem o token
   async removerFoto(req, res) {
     try {
-      const usuario = await Usuario.findByPk(req.params.id);
+      const usuario = await Usuario.findByPk(req.usuario.id);
       if (!usuario) {
         return res.status(404).json({ erro: "Usuário não encontrado" });
       }
-
-      if (!exigirProprioUsuario(req, res)) return undefined;
 
       if (!usuario.foto) {
         return res.status(404).json({ erro: "O usuário não tem foto" });
@@ -209,16 +215,32 @@ class UsuarioController {
     }
   }
 
-  // DELETE /users/:id
+  // DELETE /users/:id — o próprio ou admin
+  // apaga em cascata o perfil, as receitas e os consumos (definido nas migrações)
   async destroy(req, res) {
     try {
       const usuario = await Usuario.findByPk(req.params.id);
       if (!usuario) {
         return res.status(404).json({ erro: "Usuário não encontrado" });
       }
-      const foto = usuario.foto;
+
+      // nunca deixar o sistema sem administradores
+      if (usuario.papel === "admin" && (await Usuario.count({ where: { papel: "admin" } })) <= 1) {
+        return res.status(409).json({ erro: "Não é possível apagar o último administrador" });
+      }
+
+      // o cascade apaga as receitas na base de dados, não as imagens: guarda os nomes antes
+      const receitas = await usuario.getReceitas({ attributes: ["id", "imagem"] });
+      const ficheiros = [usuario.foto, ...receitas.map((r) => r.imagem)].filter(Boolean);
+
       await usuario.destroy();
-      await removerFicheiro(foto, PASTA_IMAGENS); // não deixa ficheiros órfãos
+
+      // a conta já foi apagada: uma falha ao limpar ficheiros não deve devolver erro
+      const limpeza = await Promise.allSettled(
+        ficheiros.map((nome) => removerFicheiro(nome, PASTA_IMAGENS)),
+      );
+      for (const r of limpeza) if (r.status === "rejected") console.error(r.reason);
+
       return res.status(204).send();
     } catch (error) {
       return tratarErro(error, res);

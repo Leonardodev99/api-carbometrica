@@ -1,20 +1,35 @@
 import { Router } from "express";
 import IngredienteController from "../controllers/IngredienteController.js";
 import { uploadImagem } from "../middlewares/upload.js";
+import auth from "../middlewares/auth.js";
+import exigirPapel from "../middlewares/papel.js";
 
 const router = Router();
+const curador = exigirPapel("admin", "nutricionista");
 
-router.post("/", IngredienteController.store);
+// todas as rotas exigem login
+router.use(auth);
+
+// qualquer utilizador autenticado (as regras por ingrediente estão no controller)
+router.post("/", IngredienteController.store); // propõe: fica "pendente"
 router.get("/", IngredienteController.index);
 router.get("/:id", IngredienteController.show);
+router.get("/:id/calcular", IngredienteController.calcular);
 router.put("/:id", IngredienteController.update);
 router.delete("/:id", IngredienteController.destroy);
-router.post("/:id/aprovar", IngredienteController.aprovar);
-router.post("/:id/rejeitar", IngredienteController.rejeitar);
-router.get("/:id/calcular", IngredienteController.calcular);
 router.post("/:id/sinonimos", IngredienteController.adicionarSinonimo);
 router.post("/:id/medidas", IngredienteController.adicionarMedida);
-router.post("/:id/imagem", uploadImagem.single("imagem"), IngredienteController.salvarImagem);
-router.delete("/:id/imagem", IngredienteController.removerImagem);
+
+// só admin ou nutricionista
+router.post("/:id/aprovar", curador, IngredienteController.aprovar);
+router.post("/:id/rejeitar", curador, IngredienteController.rejeitar);
+// o papel é verificado antes do multer: pedidos recusados não gravam ficheiros
+router.post(
+  "/:id/imagem",
+  curador,
+  uploadImagem.single("imagem"),
+  IngredienteController.salvarImagem,
+);
+router.delete("/:id/imagem", curador, IngredienteController.removerImagem);
 
 export default router;

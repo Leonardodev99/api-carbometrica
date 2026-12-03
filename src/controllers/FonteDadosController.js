@@ -1,5 +1,4 @@
 import FonteDados, { NIVEIS_CONFIANCA } from "../models/FonteDados.js";
-import Usuario from "../models/Usuario.js";
 
 const CAMPOS_PERMITIDOS = ["nome", "referencia", "ano", "nivel_confianca"];
 
@@ -103,7 +102,8 @@ class FonteDadosController {
     }
   }
 
-  // POST /fontes-dados/:id/importar?simular=true   (multipart: ficheiro=CSV, usuario_id)
+  // POST /fontes-dados/:id/importar?simular=true   (multipart: ficheiro=CSV) — só admin
+  // o admin é verificado na rota; o revisor dos ingredientes importados é quem fez o pedido
   async importar(req, res) {
     try {
       const fonte = await FonteDados.findByPk(req.params.id);
@@ -114,22 +114,8 @@ class FonteDadosController {
         return res.status(400).json({ erro: 'Envia o ficheiro CSV no campo "ficheiro"' });
       }
 
-      // TEMPORÁRIO (sem JWT): o utilizador vem do corpo ou da query. Só admin importa.
-      // Com JWT, usar req.usuario.
-      const usuarioId = req.body?.usuario_id ?? req.query?.usuario_id;
-      if (!usuarioId) {
-        return res.status(400).json({ erro: "usuario_id é obrigatório" });
-      }
-      const usuario = await Usuario.findByPk(usuarioId);
-      if (!usuario) {
-        return res.status(404).json({ erro: "Usuário não encontrado" });
-      }
-      if (usuario.papel !== "admin") {
-        return res.status(403).json({ erro: "Apenas administradores podem importar dados" });
-      }
-
       const simular = (req.query.simular ?? req.body?.simular) === "true";
-      const relatorio = await fonte.importarDados(req.file, { revisor: usuario, simular });
+      const relatorio = await fonte.importarDados(req.file, { revisor: req.usuario, simular });
 
       // nada importado e só erros: 422
       const status = relatorio.criados === 0 && relatorio.erros.length > 0 ? 422 : 200;
