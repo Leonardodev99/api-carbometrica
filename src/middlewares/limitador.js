@@ -1,0 +1,63 @@
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+
+// Limites de pedidos para as rotas públicas sensíveis. Os contadores ficam em memória:
+// reiniciam com o servidor e não são partilhados entre várias instâncias (para isso,
+// seria preciso um store externo, por exemplo Redis).
+
+const MINUTO = 60 * 1000;
+const HORA = 60 * MINUTO;
+
+const emailDe = (req) =>
+  typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+
+// ipKeyGenerator trata corretamente os endereços IPv6
+const porIp = (req) => ipKeyGenerator(req.ip);
+const porIpEEmail = (req) => `${ipKeyGenerator(req.ip)}|${emailDe(req)}`;
+// sem email válido no corpo, cai para o IP
+const porEmail = (req) => emailDe(req) || ipKeyGenerator(req.ip);
+
+function espera(segundos) {
+  if (segundos < 60) return `${segundos} segundo${segundos === 1 ? "" : "s"}`;
+  const minutos = Math.ceil(segundos / 60);
+  return `${minutos} minuto${minutos === 1 ? "" : "s"}`;
+}
+
+function criar({ janela, max, chave, soFalhas = false }) {
+  return rateLimit({
+    windowMs: janela,
+    limit: max,
+    keyGenerator: chave,
+    skipSuccessfulRequests: soFalhas, // só conta os pedidos que falharam (status >= 400)
+    standardHeaders: "draft-7", // RateLimit-* e Retry-After
+    legacyHeaders: false,
+    // só para desenvolvimento/testes manuais: RATE_LIMIT_DISABLED=true no .env
+    skip: () => process.env.RATE_LIMIT_DISABLED === "true",
+    handler: (req, res) => {
+      const segundos = Math.max(Math.ceil((req.rateLimit.resetTime - Date.now()) / 1000), 1);
+      res.status(429).json({
+        erro: `Demasiados pedidos. Tenta novamente dentro de ${espera(segundos)}.`,
+        tentar_novamente_em_s: segundos,
+      });
+    },
+  });
+}
+
+// Login: só contam as tentativas falhadas (um login certo não gasta o limite).
+//  - 5 falhas por 15 min para a mesma conta a partir do mesmo IP
+//  - 30 falhas por 15 min por IP (quem tenta várias contas)
+// A chave "IP + email" evita que um atacante bloqueie a conta de outra pessoa.
+export const limiteLogin = [
+  criar({ janela: 15 * MINUTO, max: 30, chave: porIp, soFalhas: true }),
+  criar({ janela: 15 * MINUTO, max: 5, chave: porIpEEmail, soFalhas: true }),
+];
+
+// Pedir código por email (conta todos os pedidos, com ou sem conta, para não revelar nada):
+//  - 10 por hora por IP
+//  - 5 por hora por email (impede encher a caixa de correio de alguém)
+export const limiteEsqueciSenha = [
+  criar({ janela: HORA, max: 10, chave: porIp }),
+  criar({ janela: HORA, max: 5, chave: porEmail }),
+];
+
+// Usar o código: 10 por 15 min por IP (cada código já tem o seu limite de 5 tentativas)
+export const limiteRedefinirSenha = criar({ janela: 15 * MINUTO, max: 10, chave: porIp });

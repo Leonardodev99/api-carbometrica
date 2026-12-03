@@ -25,6 +25,11 @@ class App {
   }
 
   middlewares() {
+    // atrás de um proxy (Nginx, Render, Railway...), TRUST_PROXY=1 no .env faz com que o
+    // IP usado nos limites de pedidos seja o do cliente e não o do proxy
+    const saltos = parseInt(process.env.TRUST_PROXY, 10);
+    if (saltos > 0) this.app.set("trust proxy", saltos);
+
     this.app.use(express.urlencoded({ extended: true }));
     this.app.use(express.json());
     // só a pasta de imagens é pública (/images/ficheiro.png); o resto de uploads/ não
