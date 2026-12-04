@@ -139,6 +139,27 @@ describe("redefinir a senha", () => {
     expect(await entrar("rui@teste.com", SENHA)).toBe(200);
   });
 
+  it("redefinir a senha termina as sessões abertas (token de antes do reset)", async () => {
+    const antes = (
+      await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: SENHA } })
+    ).corpo.token;
+    expect((await req("GET", "/auth/me", { token: antes })).status).toBe(200);
+    expect((await redefinir("ana@teste.com", codigo)).status).toBe(200);
+    expect((await req("GET", "/auth/me", { token: antes })).status).toBe(401);
+    const depois = (
+      await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: "novasenha99" } })
+    ).corpo.token;
+    expect((await req("GET", "/auth/me", { token: depois })).status).toBe(200);
+  });
+
+  it("código errado não termina sessões", async () => {
+    const token = (
+      await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: SENHA } })
+    ).corpo.token;
+    await redefinir("ana@teste.com", codigo === "000000" ? "111111" : "000000");
+    expect((await req("GET", "/auth/me", { token })).status).toBe(200);
+  });
+
   it("o código só serve uma vez e os registos ficam limpos", async () => {
     expect((await redefinir("ana@teste.com", codigo)).status).toBe(200);
     expect((await redefinir("ana@teste.com", codigo, "outrasenha1")).status).toBe(400);

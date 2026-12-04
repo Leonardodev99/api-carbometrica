@@ -39,6 +39,15 @@ describe("rotas protegidas", () => {
   ])("%s %s sem token → 401", async (metodo, caminho) => {
     expect((await req(metodo, caminho)).status).toBe(401);
   });
+
+  it.each([
+    ["POST", "/auth/login"],
+    ["POST", "/auth/esqueci-senha"],
+    ["POST", "/auth/redefinir-senha"],
+    ["POST", "/users"],
+  ])("%s %s é pública (sem token não dá 401)", async (metodo, caminho) => {
+    expect((await req(metodo, caminho, { json: {} })).status).toBe(400);
+  });
 });
 
 describe("registo", () => {
@@ -171,6 +180,82 @@ describe("validação do token contra a base de dados", () => {
   });
 });
 
+describe("sessões terminam quando a senha muda", () => {
+  it("alterar a senha: o token antigo deixa de valer e o novo (devolvido) funciona", async () => {
+    const ana = await criarUsuario("Ana");
+    expect((await req("GET", "/auth/me", { token: ana.token })).status).toBe(200);
+
+    const r = await req("PUT", "/users/me/senha", {
+      token: ana.token,
+      json: { senha_atual: SENHA, nova_senha: "novasenha99" },
+    });
+    expect(r.status).toBe(200);
+    expect(r.corpo.token).toBeTruthy();
+    expect(r.corpo.token).not.toBe(ana.token);
+
+    const velho = await req("GET", "/auth/me", { token: ana.token });
+    expect(velho.status).toBe(401);
+    expect(velho.corpo.erro).toMatch(/Sessão terminada/);
+    expect((await req("GET", "/auth/me", { token: r.corpo.token })).status).toBe(200);
+  });
+
+  it("outra sessão da mesma conta (login anterior) também termina", async () => {
+    await criarUsuario("Ana");
+    const telemovel = (
+      await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: SENHA } })
+    ).corpo.token;
+    const portatil = (
+      await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: SENHA } })
+    ).corpo.token;
+    await req("PUT", "/users/me/senha", {
+      token: portatil,
+      json: { senha_atual: SENHA, nova_senha: "novasenha99" },
+    });
+    expect((await req("GET", "/auth/me", { token: telemovel })).status).toBe(401);
+    expect((await req("GET", "/auth/me", { token: portatil })).status).toBe(401);
+  });
+
+  it("senha atual errada não termina nenhuma sessão", async () => {
+    const ana = await criarUsuario("Ana");
+    await req("PUT", "/users/me/senha", {
+      token: ana.token,
+      json: { senha_atual: "errada123", nova_senha: "novasenha99" },
+    });
+    expect((await req("GET", "/auth/me", { token: ana.token })).status).toBe(200);
+  });
+
+  it("um novo login depois da mudança dá um token válido", async () => {
+    const ana = await criarUsuario("Ana");
+    await req("PUT", "/users/me/senha", {
+      token: ana.token,
+      json: { senha_atual: SENHA, nova_senha: "novasenha99" },
+    });
+    const novo = await req("POST", "/auth/login", {
+      json: { email: "ana@teste.com", senha: "novasenha99" },
+    });
+    expect((await req("GET", "/auth/me", { token: novo.corpo.token })).status).toBe(200);
+  });
+
+  it("mudar a senha de uma conta não afeta as sessões das outras", async () => {
+    const ana = await criarUsuario("Ana");
+    const rui = await criarUsuario("Rui");
+    await req("PUT", "/users/me/senha", {
+      token: ana.token,
+      json: { senha_atual: SENHA, nova_senha: "novasenha99" },
+    });
+    expect((await req("GET", "/auth/me", { token: rui.token })).status).toBe(200);
+  });
+
+  it("a versão da sessão não aparece em nenhuma resposta", async () => {
+    const ana = await criarUsuario("Ana");
+    const adm = await criarUsuario("Adm", "admin");
+    const me = await req("GET", "/auth/me", { token: ana.token });
+    const lista = await req("GET", "/users", { token: adm.token });
+    expect(JSON.stringify(me.corpo)).not.toContain("token_versao");
+    expect(JSON.stringify(lista.corpo)).not.toContain("token_versao");
+  });
+});
+
 describe("gestão de usuários", () => {
   it("só admin lista usuários; resposta sem senha_hash", async () => {
     const { token: tAna } = await criarUsuario("Ana");
@@ -245,7 +330,7 @@ describe("gestão de usuários", () => {
       token: ana.token,
       json: { senha_atual: SENHA, nova_senha: "novasenha99" },
     });
-    expect(certa.status).toBe(204);
+    expect(certa.status).toBe(200);
     expect(
       (await req("POST", "/auth/login", { json: { email: "ana@teste.com", senha: SENHA } })).status,
     ).toBe(401);
@@ -259,13 +344,4 @@ describe("gestão de usuários", () => {
     const adm = await criarUsuario("Adm", "admin");
     expect((await req("GET", `/users/${UUID_INEXISTENTE}`, { token: adm.token })).status).toBe(404);
   });
-});
-it.each([
-  ["POST", "/auth/login"],
-  ["POST", "/auth/esqueci-senha"],
-  ["POST", "/auth/redefinir-senha"],
-  ["POST", "/users"],
-])("%s %s é pública (sem token não dá 401)", async (metodo, caminho) => {
-  // corpo vazio: a rota tem de responder 400 (validação), nunca 401
-  expect((await req(metodo, caminho, { json: {} })).status).toBe(400);
 });

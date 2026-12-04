@@ -11,7 +11,7 @@ export default async function auth(req, res, next) {
   }
 
   try {
-    const { id } = jwt.verify(token, process.env.TOKEN_SECRET, {
+    const { id, tv = 0 } = jwt.verify(token, process.env.TOKEN_SECRET, {
       algorithms: ["HS256"],
     });
 
@@ -20,6 +20,11 @@ export default async function auth(req, res, next) {
     });
     if (!usuario) {
       return res.status(401).json({ erro: "Usuário do token não existe" });
+    }
+
+    // a senha mudou depois de este token ser emitido: a sessão terminou
+    if (tv !== (usuario.token_versao ?? 0)) {
+      return res.status(401).json({ erro: "Sessão terminada. Entra novamente" });
     }
 
     req.usuario = usuario;

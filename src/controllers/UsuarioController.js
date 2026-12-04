@@ -1,4 +1,5 @@
 import Usuario from "../models/Usuario.js";
+import { gerarToken } from "../utils/token.js";
 import bcrypt from "bcryptjs";
 import { PASTA_IMAGENS } from "../config/multerConfig.js";
 import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
@@ -123,8 +124,9 @@ class UsuarioController {
         return res.status(401).json({ erro: "Senha atual incorreta" });
       }
 
-      await usuario.update({ senha_hash: await bcrypt.hash(nova_senha, SALT_ROUNDS) });
-      return res.status(204).send();
+      await usuario.definirSenha(await bcrypt.hash(nova_senha, SALT_ROUNDS));
+      // as outras sessões (e este token) terminam; devolve um token novo para esta continuar
+      return res.json({ mensagem: "Senha alterada", token: gerarToken(usuario) });
     } catch (error) {
       return tratarErro(error, res);
     }

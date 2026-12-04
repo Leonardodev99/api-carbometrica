@@ -1,4 +1,4 @@
-import jwt from "jsonwebtoken";
+import { gerarToken } from "../utils/token.js";
 import bcrypt from "bcryptjs";
 import Usuario from "../models/Usuario.js";
 import RedefinicaoSenha, { VALIDADE_MINUTOS } from "../models/RedefinicaoSenha.js";
@@ -16,13 +16,6 @@ const normalizarEmail = (email) => String(email).trim().toLowerCase();
 // hash falso: gasta o mesmo tempo quando o email não existe,
 // para não revelar (pelo tempo de resposta) quais emails estão registados
 const HASH_FALSO = bcrypt.hashSync("senha-inexistente", 10);
-
-function gerarToken(usuario) {
-  return jwt.sign({ id: usuario.id }, process.env.TOKEN_SECRET, {
-    algorithm: "HS256",
-    expiresIn: process.env.TOKEN_EXPIRATION || "7d",
-  });
-}
 
 class AuthController {
   // POST /auth/login   { email, senha }
@@ -114,7 +107,7 @@ class AuthController {
         return res.status(400).json({ erro: ERRO_CODIGO });
       }
 
-      await usuario.update({ senha_hash: await bcrypt.hash(nova_senha, SALT_ROUNDS) });
+      await usuario.definirSenha(await bcrypt.hash(nova_senha, SALT_ROUNDS));
       await RedefinicaoSenha.limpar(usuario);
 
       return res.json({ mensagem: "Senha redefinida. Já podes entrar com a nova senha." });

@@ -48,6 +48,12 @@ export default class Usuario extends Model {
           type: DataTypes.STRING(255),
           allowNull: false,
         },
+        // sobe 1 a cada mudança de senha; invalida os tokens emitidos antes
+        token_versao: {
+          type: DataTypes.INTEGER.UNSIGNED,
+          allowNull: false,
+          defaultValue: 0,
+        },
         senha: {
           type: DataTypes.VIRTUAL,
           validate: {
@@ -119,7 +125,16 @@ export default class Usuario extends Model {
   toJSON() {
     const dados = { ...this.get() };
     delete dados.senha_hash;
+    delete dados.token_versao;
     return dados;
+  }
+
+  // Muda a senha e termina todas as sessões abertas (os tokens antigos deixam de valer).
+  async definirSenha(novoHash) {
+    return this.update({
+      senha_hash: novoHash,
+      token_versao: (this.token_versao ?? 0) + 1,
+    });
   }
   checkPassword(password) {
     return bcrypt.compare(password, this.senha_hash);

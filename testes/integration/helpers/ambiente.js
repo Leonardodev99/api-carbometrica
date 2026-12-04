@@ -124,7 +124,10 @@ export async function criarUsuario(nome, papel = "usuario", extra = {}) {
 }
 
 export const tokenDe = (usuario) =>
-  jwt.sign({ id: usuario.id }, process.env.TOKEN_SECRET, { algorithm: "HS256", expiresIn: "1h" });
+  jwt.sign({ id: usuario.id, tv: usuario.token_versao ?? 0 }, process.env.TOKEN_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "1h",
+  });
 
 export async function criarCatalogo() {
   const fonte = await FonteDados.create({ nome: "Tabela de teste", nivel_confianca: "alto" });
