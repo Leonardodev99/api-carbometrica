@@ -58,6 +58,12 @@ export default class Usuario extends Model {
           type: DataTypes.ENUM("usuario", "nutricionista", "admin"),
           allowNull: false,
           defaultValue: "usuario",
+          validate: {
+            isIn: {
+              args: [["usuario", "nutricionista", "admin"]],
+              msg: "papel deve ser um de: usuario, nutricionista, admin",
+            },
+          },
         },
         // opcional: nome do ficheiro em uploads/images
         foto: {
