@@ -1,4 +1,5 @@
 import { Model, DataTypes, Op, ValidationError, ValidationErrorItem } from "sequelize";
+import { intervaloDoDiaLocal } from "../utils/fuso.js";
 
 export const REFEICOES = ["pequeno_almoco", "almoco", "lanche", "jantar", "ceia"];
 
@@ -16,16 +17,6 @@ function erroValidacao(mensagem, campo, valor) {
   return new ValidationError(null, [
     new ValidationErrorItem(mensagem, "Validation error", campo, valor),
   ]);
-}
-
-// 00:00 UTC do dia indicado ("2026-12-01" ou Date)
-function inicioDoDia(data) {
-  const d =
-    typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data)
-      ? new Date(`${data}T00:00:00Z`)
-      : new Date(data);
-  if (Number.isNaN(d.getTime())) throw new Error("Data inválida");
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
 export default class RegistoConsumo extends Model {
@@ -127,14 +118,12 @@ export default class RegistoConsumo extends Model {
     this.belongsTo(models.Receita, { foreignKey: "receita_id", as: "receita" });
   }
 
-  // intervalo [inicio, fim) de um dia, em UTC
+  // intervalo [inicio, fim) de um dia em Angola (UTC+1): 00:00 de Luanda = 23:00 UTC da véspera
   static intervaloDoDia(data = new Date()) {
-    const inicio = inicioDoDia(data);
-    const fim = new Date(inicio.getTime() + 24 * 60 * 60 * 1000);
-    return { inicio, fim };
+    return intervaloDoDiaLocal(data);
   }
 
-  // totalDoDia(usuario, data): soma dos carboidratos do dia (dia em UTC)
+  // totalDoDia(usuario, data): soma dos carboidratos do dia (dia em Angola)
   static async totalDoDia(usuario, data = new Date(), { transaction } = {}) {
     const usuarioId = usuario?.id ?? usuario;
     const { inicio, fim } = this.intervaloDoDia(data);

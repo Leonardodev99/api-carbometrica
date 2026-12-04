@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import {
   iniciarServidor,
   criarCliente,
@@ -174,5 +174,86 @@ describe("ver, editar e apagar", () => {
     expect(e.corpo.usuario_id).toBe(ana.usuario.id);
     expect((await req("DELETE", `/consumos/${registo.id}`, { token: ana.token })).status).toBe(204);
     expect((await req("DELETE", `/consumos/${registo.id}`, { token: ana.token })).status).toBe(404);
+  });
+});
+
+describe("o dia conta em Angola (UTC+1), não em UTC", () => {
+  const registar = (data_hora, carbo, quem = ana) =>
+    req("POST", "/consumos", {
+      token: quem.token,
+      json: { refeicao: "ceia", carbo_consumido_g: carbo, data_hora },
+    });
+
+  beforeEach(async () => {
+    await registar("2026-12-01T22:30:00Z", 10); // 23:30 em Luanda, dia 01
+    await registar("2026-12-01T23:30:00Z", 20); // 00:30 em Luanda, dia 02
+    await registar("2026-12-02T22:59:59Z", 40); // 23:59:59 em Luanda, dia 02
+    await registar("2026-12-02T23:00:00Z", 80); // 00:00:00 em Luanda, dia 03
+  });
+
+  const resumo = (data) => req("GET", `/consumos/resumo?data=${data}`, { token: ana.token });
+
+  it("o resumo de cada dia só soma os registos desse dia em Luanda", async () => {
+    expect((await resumo("2026-12-01")).corpo.total_dia_g).toBe(10);
+    expect((await resumo("2026-12-02")).corpo.total_dia_g).toBe(60);
+    expect((await resumo("2026-12-03")).corpo.total_dia_g).toBe(80);
+  });
+
+  it("o resumo devolve o dia pedido", async () => {
+    expect((await resumo("2026-12-02")).corpo.data).toBe("2026-12-02");
+  });
+
+  it("a listagem por ?data= segue o mesmo corte", async () => {
+    const r = await req("GET", "/consumos?data=2026-12-02", { token: ana.token });
+    expect(r.corpo.total).toBe(2);
+    expect(r.corpo.dados.map((x) => Number(x.carbo_consumido_g)).sort((a, b) => a - b)).toEqual([
+      20, 40,
+    ]);
+  });
+
+  it("o intervalo ?de=&ate= inclui o dia 'ate' inteiro (até 23:59:59 de Luanda)", async () => {
+    const r = await req("GET", "/consumos?de=2026-12-02&ate=2026-12-02", { token: ana.token });
+    expect(r.corpo.total).toBe(2);
+    const dois = await req("GET", "/consumos?de=2026-12-01&ate=2026-12-02", { token: ana.token });
+    expect(dois.corpo.total).toBe(3);
+  });
+
+  it("os registos do dia 02 aparecem só nesse dia (sem repetição)", async () => {
+    const soma = [];
+    for (const d of ["2026-12-01", "2026-12-02", "2026-12-03"]) {
+      soma.push((await resumo(d)).corpo.registos.length);
+    }
+    expect(soma).toEqual([1, 2, 1]);
+  });
+});
+
+describe("'hoje' é o dia de Luanda", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("às 23:30 UTC já é o dia seguinte: resumo por omissão e registo sem data_hora", async () => {
+    // só o relógio (Date) é simulado; rede e temporizadores continuam reais
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-04T23:30:00Z"));
+    const quem = await criarUsuario("Hoje");
+
+    const antes = await req("GET", "/consumos/resumo", { token: quem.token });
+    expect(antes.corpo.data).toBe("2026-12-05");
+    expect(antes.corpo.total_dia_g).toBe(0);
+
+    await req("POST", "/consumos", {
+      token: quem.token,
+      json: { refeicao: "ceia", carbo_consumido_g: 25 },
+    });
+    expect((await req("GET", "/consumos/resumo", { token: quem.token })).corpo.total_dia_g).toBe(
+      25,
+    );
+    expect(
+      (await req("GET", "/consumos/resumo?data=2026-12-04", { token: quem.token })).corpo
+        .total_dia_g,
+    ).toBe(0);
+    expect(
+      (await req("GET", "/consumos/resumo?data=2026-12-05", { token: quem.token })).corpo
+        .total_dia_g,
+    ).toBe(25);
   });
 });

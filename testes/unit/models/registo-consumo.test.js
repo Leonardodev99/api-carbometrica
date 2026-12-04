@@ -48,21 +48,36 @@ describe("RegistoConsumo.calcularCarboConsumido", () => {
   });
 });
 
-describe("RegistoConsumo.intervaloDoDia", () => {
-  it("devolve [00:00, 24:00) em UTC para uma data AAAA-MM-DD", () => {
+describe("RegistoConsumo.intervaloDoDia (dia em Angola, UTC+1)", () => {
+  it("o dia 2026-12-01 vai de 23:00 UTC da véspera a 23:00 UTC do próprio dia", () => {
     const { inicio, fim } = RegistoConsumo.intervaloDoDia("2026-12-01");
-    expect(inicio.toISOString()).toBe("2026-12-01T00:00:00.000Z");
-    expect(fim.toISOString()).toBe("2026-12-02T00:00:00.000Z");
+    expect(inicio.toISOString()).toBe("2026-11-30T23:00:00.000Z");
+    expect(fim.toISOString()).toBe("2026-12-01T23:00:00.000Z");
   });
 
-  it("uma hora qualquer do dia cai no mesmo intervalo", () => {
-    const { inicio } = RegistoConsumo.intervaloDoDia(new Date("2026-12-01T23:59:59Z"));
-    expect(inicio.toISOString()).toBe("2026-12-01T00:00:00.000Z");
+  it("uma hora qualquer do dia (em Luanda) cai no mesmo intervalo", () => {
+    // 00:00:00 e 23:59:59 de Luanda
+    for (const hora of ["2026-11-30T23:00:00Z", "2026-12-01T22:59:59Z"]) {
+      const { inicio } = RegistoConsumo.intervaloDoDia(new Date(hora));
+      expect(inicio.toISOString()).toBe("2026-11-30T23:00:00.000Z");
+    }
   });
 
-  it("o fim de um dia é o início do seguinte (mudança de mês)", () => {
-    const { fim } = RegistoConsumo.intervaloDoDia("2026-12-31");
-    expect(fim.toISOString()).toBe("2027-01-01T00:00:00.000Z");
+  it("23:30 UTC já é o dia seguinte em Luanda (00:30)", () => {
+    const { inicio } = RegistoConsumo.intervaloDoDia(new Date("2026-12-01T23:30:00Z"));
+    expect(inicio.toISOString()).toBe("2026-12-01T23:00:00.000Z");
+  });
+
+  it("o fim de um dia é o início do seguinte (mudança de mês e de ano)", () => {
+    expect(RegistoConsumo.intervaloDoDia("2026-12-31").fim.toISOString()).toBe(
+      "2026-12-31T23:00:00.000Z",
+    );
+    expect(RegistoConsumo.intervaloDoDia("2027-01-01").inicio.toISOString()).toBe(
+      "2026-12-31T23:00:00.000Z",
+    );
+    expect(RegistoConsumo.intervaloDoDia("2026-12-31").inicio.toISOString()).toBe(
+      "2026-12-30T23:00:00.000Z",
+    );
   });
 
   it("rejeita datas inválidas", () => {

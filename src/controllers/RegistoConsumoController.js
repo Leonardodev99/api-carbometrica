@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import RegistoConsumo, { REFEICOES } from "../models/RegistoConsumo.js";
 import Receita from "../models/Receita.js";
 import PerfilSaude from "../models/PerfilSaude.js";
+import { dataLocal } from "../utils/fuso.js";
 
 const LIMITE_POR_PAGINA = 20;
 const LIMITE_MAXIMO = 100;
@@ -62,7 +63,7 @@ async function resumoDoDia(usuarioId, data) {
   const perfil = await PerfilSaude.findOne({ where: { usuario_id: usuarioId } });
 
   return {
-    data: inicio.toISOString().slice(0, 10),
+    data: dataLocal(inicio),
     total_dia_g: totalDia,
     por_refeicao_g: porRefeicao,
     meta_carbo_dia_g: perfil?.meta_carbo_dia_g ?? null,
