@@ -16,6 +16,13 @@ function erroValidacao(mensagem, campo, valor) {
   ]);
 }
 
+// atualiza os totais da receita a que o item pertence
+async function atualizarReceita(item, { transaction } = {}) {
+  const { Receita } = item.constructor.sequelize.models;
+  const receita = await Receita.findByPk(item.receita_id, { transaction });
+  if (receita) await receita.recalcularTotais({ transaction });
+}
+
 export default class ReceitaIngrediente extends Model {
   static init(sequelize) {
     super.init(
@@ -73,10 +80,10 @@ export default class ReceitaIngrediente extends Model {
           },
           // mantém os totais da receita atualizados
           afterSave: async (item, options) => {
-            await item.atualizarReceita(options);
+            await atualizarReceita(item, options);
           },
           afterDestroy: async (item, options) => {
-            await item.atualizarReceita(options);
+            await atualizarReceita(item, options);
           },
         },
       },
@@ -153,12 +160,10 @@ export default class ReceitaIngrediente extends Model {
   async alterarQuantidade(quantidade, medida = null, options = {}) {
     this.quantidade = quantidade;
     this.medida_caseira_id = medida?.id ?? medida ?? null;
-    return this.save(options); // o hook beforeValidate recalcula
-  }
-
-  async atualizarReceita({ transaction } = {}) {
-    const { Receita } = this.constructor.sequelize.models;
-    const receita = await Receita.findByPk(this.receita_id, { transaction });
-    if (receita) await receita.recalcularTotais({ transaction });
+    // Recalcula ANTES do save(): numa atualização o Sequelize só grava os campos que já
+    // estavam alterados quando o save() começa; o que o hook beforeValidate muda a seguir
+    // (quantidade_g e carbo_g) ficava por gravar e os totais da receita não mudavam.
+    await this.recalcular(options);
+    return this.save(options);
   }
 }

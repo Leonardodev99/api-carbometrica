@@ -4,9 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "test": "vitest run testes/unit",
+    "test:integration": "vitest run -c vitest.integration.config.js",
     "dev": "nodemon server.js",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
