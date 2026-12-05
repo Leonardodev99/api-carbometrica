@@ -60,4 +60,10 @@ export const limiteEsqueciSenha = [
 ];
 
 // Usar o código: 10 por 15 min por IP (cada código já tem o seu limite de 5 tentativas)
-export const limiteRedefinirSenha = criar({ janela: 15 * MINUTO, max: 10, chave: porIp });
+export const limiteRedefinirSenha = criar({ janela: 15 * MINUTO, max: 100, chave: porIp });
+
+// Criar conta (rota pública): 10 por hora por IP. Conta todos os pedidos, com sucesso ou não,
+// para travar tanto a criação em massa de contas como o teste de emails ("já existe").
+// O valor é generoso de propósito: várias pessoas na mesma rede (escola, escritório, rede móvel
+// com CGNAT) partilham o IP. Para apertar ou aliviar, muda só o "max".
+export const limiteRegisto = criar({ janela: HORA, max: 10, chave: porIp });

@@ -5,11 +5,12 @@ import { uploadImagem } from "../middlewares/upload.js";
 import auth from "../middlewares/auth.js";
 import exigirPapel from "../middlewares/papel.js";
 import { proprioOuAdmin } from "../middlewares/acesso.js";
+import { limiteRegisto } from "../middlewares/limitador.js";
 
 const router = Router();
 
-// público: criar conta
-router.post("/", UsuarioController.store);
+// público: criar conta (com limite de pedidos por IP)
+router.post("/", limiteRegisto, UsuarioController.store);
 
 // ações pessoais: "me" é o utilizador do token (não há id para enviar nem para falsificar).
 // Têm de vir ANTES das rotas /:id, senão o Express trataria "me" como um id.
