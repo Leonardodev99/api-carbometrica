@@ -1,4 +1,6 @@
 import Ingrediente, { ESTADOS_ALIMENTO, STATUS_INGREDIENTE } from "../models/Ingrediente.js";
+// eslint-disable-next-line no-unused-vars
+import Usuario from "../models/Usuario.js";
 import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
 import FonteDados from "../models/FonteDados.js";
 import { PASTA_IMAGENS } from "../config/multerConfig.js";
@@ -36,6 +38,13 @@ function tratarErro(error, res) {
         erro: "Este sinónimo já existe para o ingrediente neste idioma",
       });
     }
+    if (
+      /uq_ingrediente_duplicado|chave_duplicado/.test(`${detalhe}${error.original?.message ?? ""}`)
+    ) {
+      return res.status(409).json({
+        erro: "Já existe um ingrediente com este nome e estado nesta fonte (aprovado ou pendente)",
+      });
+    }
     if (detalhe.includes("uq_medida")) {
       return res.status(409).json({
         erro: "Esta medida já existe para o ingrediente",
@@ -64,6 +73,9 @@ function tratarErro(error, res) {
   return res.status(500).json({ erro: "Erro interno do servidor" });
 }
 
+// Regras de acesso (o login e o papel já foram verificados nas rotas; aqui ficam
+// as regras que dependem do ingrediente):
+//  - ver: aprovados, qualquer um; pendentes/rejeitados, só o proponente e quem revê
 //  - editar/apagar/sinónimos/medidas: quem revê, ou o proponente enquanto "pendente"
 const ehCurador = (usuario) => usuario.podeRevisarIngredientes();
 const podeVer = (usuario, ing) =>
@@ -229,7 +241,7 @@ class IngredienteController {
   }
 
   // POST /ingredientes/:id/imagem   (multipart: imagem=PNG/JPEG/WEBP até 5 MB)
-  // só admin ou nutricionista (garantido na rota, antes do multer);
+  // só admin ou nutricionista (garantido na rota, antes do multer); substitui a imagem anterior, se existir
   async salvarImagem(req, res) {
     const ficheiro = req.file;
     try {

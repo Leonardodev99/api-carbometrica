@@ -14,7 +14,7 @@ import {
   UUID_INEXISTENTE,
 } from "./helpers/ambiente.js";
 
-let req, ana, adm, cat;
+let req, ana, rui, adm, cat;
 
 beforeAll(() => {
   req = criarCliente(iniciarServidor());
@@ -23,6 +23,7 @@ afterAll(fechar);
 beforeEach(async () => {
   await limparBase();
   ana = await criarUsuario("Ana");
+  rui = await criarUsuario("Rui");
   adm = await criarUsuario("Adm", "admin");
   cat = await criarCatalogo();
 });
@@ -181,23 +182,114 @@ describe("unicidade", () => {
     ).toBe(409);
   });
 
-  it("mesmo ingrediente em estado diferente é permitido", async () => {
-    const r = await req("POST", "/ingredientes", {
-      token: adm.token,
-      json: {
-        nome_principal: "Arroz",
-        estado: "cru",
-        carbo_100g: 80,
-        categoria_id: cat.categoria.id,
-        fonte_dados_id: cat.fonte.id,
-      },
-    });
-    expect(r.status).toBe(201);
-  });
-
   it("categoria com nome repetido → 409", async () => {
     expect(
       (await req("POST", "/categorias", { token: adm.token, json: { nome: "Cereais" } })).status,
     ).toBe(409);
+  });
+});
+
+describe("ingredientes duplicados (índice único: nome + estado + fonte)", () => {
+  const corpo = (extra = {}) => ({
+    nome_principal: "Arroz",
+    estado: "cozido",
+    carbo_100g: 28,
+    categoria_id: cat.categoria.id,
+    fonte_dados_id: cat.fonte.id,
+    ...extra,
+  });
+  const criar = (quem, extra) =>
+    req("POST", "/ingredientes", { token: quem.token, json: corpo(extra) });
+
+  it("mesmo nome, estado e fonte → 409 com mensagem clara; só fica um na base", async () => {
+    const r = await criar(adm);
+    expect(r.status).toBe(409);
+    expect(r.corpo.erro).toMatch(/Já existe um ingrediente com este nome e estado nesta fonte/);
+    expect(await Ingrediente.count({ where: { nome_principal: "Arroz" } })).toBe(1);
+  });
+
+  it("não distingue maiúsculas nem espaços à volta do nome", async () => {
+    expect((await criar(adm, { nome_principal: "ARROZ" })).status).toBe(409);
+    expect((await criar(adm, { nome_principal: "  arroz  " })).status).toBe(409);
+  });
+
+  it("estado diferente é outro ingrediente", async () => {
+    expect((await criar(adm, { estado: "cru", carbo_100g: 80 })).status).toBe(201);
+  });
+
+  it("fonte diferente é outro ingrediente", async () => {
+    const outra = await FonteDados.create({ nome: "Outra fonte", nivel_confianca: "medio" });
+    expect((await criar(adm, { fonte_dados_id: outra.id })).status).toBe(201);
+  });
+
+  it("sem fonte também conta: dois propostos iguais sem fonte → 409 (o NULL não escapa)", async () => {
+    const sem = { fonte_dados_id: undefined, nome_principal: "Funji" };
+    expect((await criar(ana, sem)).status).toBe(201);
+    expect((await criar(rui, sem)).status).toBe(409);
+  });
+
+  it("um pendente de outra pessoa também bloqueia (não se propõe o que já foi proposto)", async () => {
+    const sem = { fonte_dados_id: undefined, nome_principal: "Batata" };
+    const r1 = await criar(ana, sem);
+    expect(r1.corpo.status).toBe("pendente");
+    expect((await criar(rui, sem)).status).toBe(409);
+  });
+
+  it("editar o nome para um que já existe → 409", async () => {
+    const outro = (await criar(adm, { nome_principal: "Massa" })).corpo;
+    const r = await req("PUT", `/ingredientes/${outro.id}`, {
+      token: adm.token,
+      json: { nome_principal: "Arroz" },
+    });
+    expect(r.status).toBe(409);
+    expect((await Ingrediente.findByPk(outro.id)).nome_principal).toBe("Massa");
+  });
+
+  it("um rejeitado NÃO bloqueia: pode voltar a propor-se o ingrediente corrigido", async () => {
+    const sem = { fonte_dados_id: undefined, nome_principal: "Inhame" };
+    const velho = (await criar(ana, sem)).corpo;
+    const nut = await criarUsuario("Nut", "nutricionista");
+    expect(
+      (
+        await req("POST", `/ingredientes/${velho.id}/rejeitar`, {
+          token: nut.token,
+          json: { motivo: "Valor errado" },
+        })
+      ).status,
+    ).toBe(200);
+
+    const novo = await criar(ana, { ...sem, carbo_100g: 24 });
+    expect(novo.status).toBe(201);
+    expect(await Ingrediente.count({ where: { nome_principal: "Inhame" } })).toBe(2);
+  });
+
+  it("e aprovar o rejeitado antigo, havendo já outro igual ativo, → 409", async () => {
+    const sem = { fonte_dados_id: undefined, nome_principal: "Inhame" };
+    const velho = (await criar(ana, sem)).corpo;
+    const nut = await criarUsuario("Nut", "nutricionista");
+    await req("POST", `/ingredientes/${velho.id}/rejeitar`, {
+      token: nut.token,
+      json: { motivo: "Valor errado" },
+    });
+    await criar(ana, sem);
+    const r = await req("POST", `/ingredientes/${velho.id}/aprovar`, {
+      token: nut.token,
+      json: {},
+    });
+    expect(r.status).toBe(409);
+    expect((await Ingrediente.findByPk(velho.id)).status).toBe("rejeitado");
+  });
+
+  it("rejeitar um ingrediente liberta o nome; apagar também", async () => {
+    const meu = (await criar(ana, { fonte_dados_id: undefined, nome_principal: "Taro" })).corpo;
+    expect((await req("DELETE", `/ingredientes/${meu.id}`, { token: ana.token })).status).toBe(204);
+    expect((await criar(rui, { fonte_dados_id: undefined, nome_principal: "Taro" })).status).toBe(
+      201,
+    );
+  });
+
+  it("a coluna calculada não aparece nas respostas", async () => {
+    const r = await req("GET", `/ingredientes/${cat.arroz.id}`, { token: ana.token });
+    expect(JSON.stringify(r.corpo)).not.toContain("chave_duplicado");
   });
 });

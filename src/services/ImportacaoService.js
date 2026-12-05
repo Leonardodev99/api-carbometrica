@@ -69,7 +69,7 @@ function lerSinonimos(valor) {
 
 // Lê o CSV (Buffer, string ou ficheiro do multer) e devolve as linhas como objetos.
 export function lerCsv(ficheiro) {
-  // um Buffer também tem a propriedade ".buffer" (ArrayBuffer)
+  // um Buffer também tem a propriedade ".buffer" (ArrayBuffer), por isso testa-o primeiro
   const bruto = Buffer.isBuffer(ficheiro) ? ficheiro : (ficheiro?.buffer ?? ficheiro);
   const texto = (Buffer.isBuffer(bruto) ? bruto.toString("utf8") : String(bruto ?? "")).replace(
     // eslint-disable-next-line no-irregular-whitespace
@@ -159,6 +159,13 @@ function erroDeLinha(error) {
 
 function mensagemDoErro(error) {
   if (error.name === "SequelizeUniqueConstraintError") {
+    if (
+      /uq_ingrediente_duplicado|chave_duplicado/.test(
+        `${error.original?.sqlMessage ?? ""}${error.original?.message ?? ""}`,
+      )
+    ) {
+      return "Já existe um ingrediente com este nome e estado nesta fonte";
+    }
     return "Registo duplicado (ingrediente ou sinónimo repetido)";
   }
   if (error.errors?.length) return error.errors.map((e) => e.message).join("; ");
