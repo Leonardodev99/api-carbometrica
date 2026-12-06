@@ -248,6 +248,11 @@ class RegistoConsumoController {
     return resumirConsumos(req.params.usuarioId, req, res);
   }
 
+  // GET /consumos/resumo-periodo?de=YYYY-MM-DD&ate=YYYY-MM-DD — os totais dia a dia do próprio
+  async resumoPeriodo(req, res) {
+    return resumirPeriodo(req.usuario.id, req, res);
+  }
+
   // GET /users/:usuarioId/consumos/resumo-periodo?de=&ate= — só leitura, para o nutricionista vinculado
   async resumoPeriodoDoPaciente(req, res) {
     return resumirPeriodo(req.params.usuarioId, req, res);

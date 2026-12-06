@@ -9,7 +9,8 @@ router.use(auth);
 
 router.post("/", RegistoConsumoController.store);
 router.get("/", RegistoConsumoController.index);
-router.get("/resumo", RegistoConsumoController.resumo); // antes de /:id
+router.get("/resumo", RegistoConsumoController.resumo);
+router.get("/resumo-periodo", RegistoConsumoController.resumoPeriodo);
 router.get("/:id", RegistoConsumoController.show);
 router.put("/:id", RegistoConsumoController.update);
 router.delete("/:id", RegistoConsumoController.destroy);

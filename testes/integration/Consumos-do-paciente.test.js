@@ -237,6 +237,71 @@ describe("resumo de vários dias (gráficos semanais)", () => {
   });
 });
 
+describe("resumo de vários dias do próprio usuário (GET /consumos/resumo-periodo)", () => {
+  const meu = (quem, consulta = "") =>
+    req("GET", `/consumos/resumo-periodo${consulta}`, { token: quem.token });
+
+  it("devolve só os consumos de quem pergunta, no mesmo formato do nutricionista", async () => {
+    const r = await meu(ana, "?de=2026-03-09&ate=2026-03-12");
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({
+      de: "2026-03-09",
+      ate: "2026-03-12",
+      total_dias: 4,
+      meta_carbo_dia_g: 200,
+    });
+    expect(r.corpo.dias.map((d) => d.data)).toEqual([
+      "2026-03-09",
+      "2026-03-10",
+      "2026-03-11",
+      "2026-03-12",
+    ]);
+    expect(r.corpo.dias[2]).toMatchObject({ total_g: 10, por_refeicao_g: { lanche: 10 } });
+    expect(r.corpo.dias[0].total_g).toBe(0);
+
+    // cada pessoa vê só o seu: o Rui tem 99 g no dia 10, o nutricionista 77 g
+    expect((await meu(rui, "?de=2026-03-10&ate=2026-03-10")).corpo.totais.total_g).toBe(99);
+    expect((await meu(nut, "?de=2026-03-10&ate=2026-03-10")).corpo.totais.total_g).toBe(77);
+  });
+
+  it("é igual ao que o nutricionista vinculado vê do mesmo paciente", async () => {
+    await vincular(nut, ana);
+    const consulta = "?de=2026-03-09&ate=2026-03-12";
+    expect((await periodo(nut, ana, consulta)).corpo).toEqual((await meu(ana, consulta)).corpo);
+  });
+
+  it("os mesmos períodos e validações; sem datas, os últimos 7 dias", async () => {
+    expect((await meu(ana)).corpo.total_dias).toBe(7);
+    for (const consulta of [
+      "?de=10-03-2026",
+      "?de=2026-03-10&ate=2026-03-09",
+      "?de=2026-03-01&ate=2026-06-02",
+    ]) {
+      expect((await meu(ana, consulta)).status, consulta).toBe(400);
+    }
+    expect((await meu(ana, "?de=2026-03-01&ate=2026-06-01")).corpo.total_dias).toBe(93);
+  });
+
+  it("sem perfil nem consumos: zeros e metas nulas", async () => {
+    const nova = await criarUsuario("Nova");
+    const r = await meu(nova, "?de=2026-03-09&ate=2026-03-10");
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({ meta_carbo_dia_g: null, totais: { total_g: 0, maximo: null } });
+  });
+
+  it("precisa de login e não é confundida com um id de consumo", async () => {
+    expect((await req("GET", "/consumos/resumo-periodo")).status).toBe(401);
+    expect((await meu(adm)).status).toBe(200); // qualquer usuário autenticado vê o seu (o do admin está vazio)
+    expect((await meu(adm)).corpo.totais.total_g).toBe(0);
+  });
+
+  it("só leitura: não se escreve nesta rota", async () => {
+    expect(
+      (await req("POST", "/consumos/resumo-periodo", { token: ana.token, json: {} })).status,
+    ).toBeGreaterThanOrEqual(400);
+  });
+});
+
 describe("nutricionista com vínculo ativo", () => {
   beforeEach(async () => {
     vinculoId = await vincular(nut, ana);
