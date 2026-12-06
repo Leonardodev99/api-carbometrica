@@ -386,10 +386,14 @@ describe("acesso ao perfil de saúde do paciente", () => {
     expect((await definir(ana, nut, { meta_carbo_dia_g: 150 })).status).toBe(403);
   });
 
-  it("o vínculo só dá o perfil: progresso e a conta do paciente continuam fechados", async () => {
+  it("o vínculo dá o progresso, mas a conta do paciente continua fechada", async () => {
     await vincular(nut, ana);
     await definir(ana, ana, { meta_carbo_dia_g: 150, meta_carbo_refeicao_g: 45 });
-    expect((await perfil(nut, ana, "/progresso")).status).toBe(403);
+    const p = await perfil(nut, ana, "/progresso?consumido_g=75");
+    expect(p.status).toBe(200);
+    expect(p.corpo).toMatchObject({ meta_carbo_dia_g: 150, percentagem_do_dia: 50 });
+    expect((await perfil(rui, ana, "/progresso")).status).toBe(403);
+    expect((await perfil(outraNut, ana, "/progresso")).status).toBe(403);
     expect((await perfil(ana, ana, "/progresso")).status).toBe(200);
     expect((await perfil(adm, ana, "/progresso")).status).toBe(200);
     for (const [metodo, caminho, json] of [
@@ -408,6 +412,7 @@ describe("acesso ao perfil de saúde do paciente", () => {
     expect((await perfil(nut, ana)).status).toBe(200);
     await terminar(ana, id);
     expect((await perfil(nut, ana)).status).toBe(403);
+    expect((await perfil(nut, ana, "/progresso")).status).toBe(403);
     expect((await definir(nut, ana, { meta_carbo_dia_g: 100 })).status).toBe(403);
     expect((await perfil(ana, ana)).corpo.meta_carbo_dia_g).toBe(150); // as metas ficam
 

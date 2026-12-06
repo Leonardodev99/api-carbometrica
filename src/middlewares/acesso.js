@@ -37,3 +37,16 @@ export function proprioAdminOuNutricionistaVinculado(param = "id") {
     return res.status(403).json({ erro: "Sem permissão para aceder a estes dados" });
   };
 }
+
+// SÓ um nutricionista com vínculo ATIVO com essa pessoa (nem o próprio, nem o admin).
+// Para dados que o paciente já vê pelas suas próprias rotas (ex.: /consumos) e que o nutricionista
+// vinculado pode consultar em modo leitura.
+export function soNutricionistaVinculado(param = "id") {
+  return async (req, res, next) => {
+    const alvo = req.params[param];
+    if (req.usuario?.papel === "nutricionista" && (await Vinculo.ativo(req.usuario.id, alvo))) {
+      return next();
+    }
+    return res.status(403).json({ erro: "Sem permissão para aceder a estes dados" });
+  };
+}

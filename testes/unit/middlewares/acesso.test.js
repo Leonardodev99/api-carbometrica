@@ -4,6 +4,7 @@ import {
   soProprio,
   proprioOuAdmin,
   proprioAdminOuNutricionistaVinculado,
+  soNutricionistaVinculado,
 } from "../../../src/middlewares/acesso.js";
 import { criarReq, criarRes } from "../../helpers/http.js";
 
@@ -125,6 +126,53 @@ describe("middleware proprioAdminOuNutricionistaVinculado", () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
     expect(espiao).not.toHaveBeenCalled();
+  });
+
+  it("sem req.usuario → 403", async () => {
+    const { res, next } = await correr(undefined, { usuarioId: B }, true);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe("middleware soNutricionistaVinculado", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function correr(usuario, params, vinculoAtivo = false) {
+    const espiao = vi.spyOn(Vinculo, "ativo").mockResolvedValue(vinculoAtivo);
+    const res = criarRes();
+    const next = vi.fn();
+    await soNutricionistaVinculado("usuarioId")(criarReq({ usuario, params }), res, next);
+    return { res, next, espiao };
+  }
+
+  it("nutricionista com vínculo ativo passa; consulta o par certo", async () => {
+    const { next, espiao } = await correr(
+      { id: A, papel: "nutricionista" },
+      { usuarioId: B },
+      true,
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(espiao).toHaveBeenCalledWith(A, B);
+  });
+
+  it("nutricionista sem vínculo ativo → 403", async () => {
+    const { res, next } = await correr({ id: A, papel: "nutricionista" }, { usuarioId: B }, false);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("nem o próprio, nem o admin, nem um usuário comum passam (e nem consultam a base de dados)", async () => {
+    for (const [usuario, alvo] of [
+      [{ id: A, papel: "usuario" }, A],
+      [{ id: A, papel: "admin" }, B],
+      [{ id: A, papel: "usuario" }, B],
+    ]) {
+      const { res, next, espiao } = await correr(usuario, { usuarioId: alvo }, true);
+      expect(next).not.toHaveBeenCalled();
+      expect(res.statusCode).toBe(403);
+      expect(espiao).not.toHaveBeenCalled();
+    }
   });
 
   it("sem req.usuario → 403", async () => {

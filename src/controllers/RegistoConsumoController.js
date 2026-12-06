@@ -73,6 +73,74 @@ async function resumoDoDia(usuarioId, data) {
   };
 }
 
+// Lista os registos de UMA pessoa (quem chama já decidiu que pode ver; ver as rotas)
+async function listarConsumos(usuarioId, req, res) {
+  try {
+    const { data, de, ate, refeicao } = req.query;
+    const where = { usuario_id: usuarioId };
+
+    if (refeicao !== undefined) {
+      if (!REFEICOES.includes(refeicao)) {
+        return res.status(400).json({
+          erro: `refeicao deve ser um de: ${REFEICOES.join(", ")}`,
+        });
+      }
+      where.refeicao = refeicao;
+    }
+
+    for (const [nome, valor] of Object.entries({ data, de, ate })) {
+      if (valor !== undefined && !dataValida(valor)) {
+        return res.status(400).json({ erro: `${nome} deve ter o formato YYYY-MM-DD` });
+      }
+    }
+
+    if (data) {
+      const { inicio, fim } = RegistoConsumo.intervaloDoDia(data);
+      where.data_hora = { [Op.gte]: inicio, [Op.lt]: fim };
+    } else if (de || ate) {
+      where.data_hora = {};
+      if (de) where.data_hora[Op.gte] = RegistoConsumo.intervaloDoDia(de).inicio;
+      if (ate) where.data_hora[Op.lt] = RegistoConsumo.intervaloDoDia(ate).fim;
+    }
+
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || LIMITE_POR_PAGINA, 1),
+      LIMITE_MAXIMO,
+    );
+
+    const { count, rows } = await RegistoConsumo.findAndCountAll({
+      where,
+      include: [{ association: "receita", attributes: ["id", "nome"] }],
+      order: [["data_hora", "DESC"]],
+      limit,
+      offset: (page - 1) * limit,
+    });
+
+    return res.json({
+      total: count,
+      pagina: page,
+      paginas: Math.ceil(count / limit),
+      dados: rows,
+    });
+  } catch (error) {
+    return tratarErro(error, res);
+  }
+}
+
+async function resumirConsumos(usuarioId, req, res) {
+  try {
+    const { data } = req.query;
+    if (data !== undefined && !dataValida(data)) {
+      return res.status(400).json({ erro: "data deve ter o formato YYYY-MM-DD" });
+    }
+
+    return res.json(await resumoDoDia(usuarioId, data ?? new Date()));
+  } catch (error) {
+    return tratarErro(error, res);
+  }
+}
+
 class RegistoConsumoController {
   // POST /consumos
   // { refeicao, receita_id?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
@@ -133,71 +201,22 @@ class RegistoConsumoController {
   // GET /consumos?data=YYYY-MM-DD | &de=YYYY-MM-DD&ate=YYYY-MM-DD&refeicao=&page=&limit=
   // só os registos do utilizador autenticado
   async index(req, res) {
-    try {
-      const { data, de, ate, refeicao } = req.query;
-      const where = { usuario_id: req.usuario.id };
+    return listarConsumos(req.usuario.id, req, res);
+  }
 
-      if (refeicao !== undefined) {
-        if (!REFEICOES.includes(refeicao)) {
-          return res.status(400).json({
-            erro: `refeicao deve ser um de: ${REFEICOES.join(", ")}`,
-          });
-        }
-        where.refeicao = refeicao;
-      }
-
-      for (const [nome, valor] of Object.entries({ data, de, ate })) {
-        if (valor !== undefined && !dataValida(valor)) {
-          return res.status(400).json({ erro: `${nome} deve ter o formato YYYY-MM-DD` });
-        }
-      }
-
-      if (data) {
-        const { inicio, fim } = RegistoConsumo.intervaloDoDia(data);
-        where.data_hora = { [Op.gte]: inicio, [Op.lt]: fim };
-      } else if (de || ate) {
-        where.data_hora = {};
-        if (de) where.data_hora[Op.gte] = RegistoConsumo.intervaloDoDia(de).inicio;
-        if (ate) where.data_hora[Op.lt] = RegistoConsumo.intervaloDoDia(ate).fim;
-      }
-
-      const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-      const limit = Math.min(
-        Math.max(parseInt(req.query.limit, 10) || LIMITE_POR_PAGINA, 1),
-        LIMITE_MAXIMO,
-      );
-
-      const { count, rows } = await RegistoConsumo.findAndCountAll({
-        where,
-        include: [{ association: "receita", attributes: ["id", "nome"] }],
-        order: [["data_hora", "DESC"]],
-        limit,
-        offset: (page - 1) * limit,
-      });
-
-      return res.json({
-        total: count,
-        pagina: page,
-        paginas: Math.ceil(count / limit),
-        dados: rows,
-      });
-    } catch (error) {
-      return tratarErro(error, res);
-    }
+  // GET /users/:usuarioId/consumos (mesmos filtros) — só leitura, para o nutricionista vinculado
+  async indexDoPaciente(req, res) {
+    return listarConsumos(req.params.usuarioId, req, res);
   }
 
   // GET /consumos/resumo?data=YYYY-MM-DD   (por omissão, hoje)
   async resumo(req, res) {
-    try {
-      const { data } = req.query;
-      if (data !== undefined && !dataValida(data)) {
-        return res.status(400).json({ erro: "data deve ter o formato YYYY-MM-DD" });
-      }
+    return resumirConsumos(req.usuario.id, req, res);
+  }
 
-      return res.json(await resumoDoDia(req.usuario.id, data ?? new Date()));
-    } catch (error) {
-      return tratarErro(error, res);
-    }
+  // GET /users/:usuarioId/consumos/resumo?data= — só leitura, para o nutricionista vinculado
+  async resumoDoPaciente(req, res) {
+    return resumirConsumos(req.params.usuarioId, req, res);
   }
 
   // GET /consumos/:id

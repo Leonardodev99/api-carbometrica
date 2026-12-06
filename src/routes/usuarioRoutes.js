@@ -1,6 +1,7 @@
 import { Router } from "express";
 import UsuarioController from "../controllers/UsuarioController.js";
 import perfilSaudeRoutes from "./perfilSaudeRoutes.js";
+import consumosDoPacienteRoutes from "./consumosDoPacienteRoutes.js";
 import { uploadImagem } from "../middlewares/upload.js";
 import auth from "../middlewares/auth.js";
 import exigirPapel from "../middlewares/papel.js";
@@ -28,5 +29,7 @@ router.put("/:id", auth, proprioOuAdmin(), UsuarioController.update);
 router.delete("/:id", auth, proprioOuAdmin(), UsuarioController.destroy);
 // perfil de saúde: o próprio, o admin ou o nutricionista vinculado (as permissões estão nas rotas do perfil)
 router.use("/:usuarioId/perfil", auth, perfilSaudeRoutes);
+// consumos de um paciente: só leitura, só o nutricionista vinculado (as permissões estão nas rotas)
+router.use("/:usuarioId/consumos", auth, consumosDoPacienteRoutes);
 
 export default router;
