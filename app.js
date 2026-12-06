@@ -1,6 +1,7 @@
 import "dotenv/config"; // primeiro: carrega o .env antes de qualquer outro módulo ler process.env
 import { resolve, dirname } from "path";
 import { fileURLToPath } from "url";
+import { aplicarSeguranca } from "./src/middlewares/seguranca.js";
 
 import "./src/database/index.js";
 
@@ -30,6 +31,7 @@ class App {
     const saltos = parseInt(process.env.TRUST_PROXY, 10);
     if (saltos > 0) this.app.set("trust proxy", saltos);
 
+    aplicarSeguranca(this.app);
     this.app.use(express.urlencoded({ extended: true }));
     this.app.use(express.json());
     // só a pasta de imagens é pública (/images/ficheiro.png); o resto de uploads/ não
