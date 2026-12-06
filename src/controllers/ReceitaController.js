@@ -4,6 +4,7 @@ import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arqu
 import Receita from "../models/Receita.js";
 import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
 import PerfilSaude from "../models/PerfilSaude.js";
+import DenunciaReceita from "../models/DenunciaReceita.js";
 
 // o cliente nunca envia totais calculados, nem "publica" (usa /publicar)
 const CAMPOS_PERMITIDOS = ["nome", "descricao", "modo_preparo", "num_porcoes", "peso_final_g"];
@@ -305,8 +306,61 @@ class ReceitaController {
     try {
       const receita = req.receita;
 
+      // uma receita ocultada pela moderação só volta a ser pública por decisão do admin
+      if (receita.estaOcultada()) {
+        return res.status(409).json({
+          erro: "Esta receita foi ocultada pela moderação. Corrige-a e pede uma revisão",
+        });
+      }
+
       await receita.tornarPublica();
       return res.json(receita);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /receitas/:id/pedir-revisao   (só a autora)
+  // Depois de corrigir uma receita ocultada, a autora pede ao admin que a reveja.
+  async pedirRevisao(req, res) {
+    try {
+      const receita = req.receita;
+      if (!receita.estaOcultada()) {
+        return res.status(409).json({ erro: "Esta receita não foi ocultada pela moderação" });
+      }
+      if (receita.revisao_pedida_em) {
+        return res.status(409).json({ erro: "Já pediste a revisão desta receita" });
+      }
+      await receita.pedirRevisao();
+      return res.json(receita);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /receitas/:id/denunciar   { motivo }   (qualquer usuário, receitas públicas de outras pessoas)
+  async denunciar(req, res) {
+    try {
+      const receita = await Receita.findByPk(req.params.id, {
+        attributes: ["id", "usuario_id", "publica"],
+      });
+      // só se denuncia o que se pode ver: privadas (e ocultadas) respondem como se não existissem
+      if (!receita || !receita.publica) {
+        return res.status(404).json({ erro: "Receita não encontrada" });
+      }
+      if (receita.usuario_id === req.usuario.id) {
+        return res.status(409).json({ erro: "Não podes denunciar a tua própria receita" });
+      }
+
+      const { estado } = await DenunciaReceita.registar(
+        receita.id,
+        req.usuario.id,
+        req.body?.motivo,
+      );
+      if (estado === "repetida") {
+        return res.status(409).json({ erro: "Já denunciaste esta receita" });
+      }
+      return res.status(estado === "criada" ? 201 : 200).json({ mensagem: "Denúncia registada" });
     } catch (error) {
       return tratarErro(error, res);
     }

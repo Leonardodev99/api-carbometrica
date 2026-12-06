@@ -14,6 +14,7 @@ import Sessao from "../../src/models/Sessao.js";
 import Vinculo from "../../src/models/Vinculo.js";
 import VinculoEvento from "../../src/models/VinculoEvento.js";
 import Dispositivo from "../../src/models/Dispositivo.js";
+import DenunciaReceita from "../../src/models/DenunciaReceita.js";
 
 const models = {
   Usuario,
@@ -31,6 +32,7 @@ const models = {
   Vinculo,
   VinculoEvento,
   Dispositivo,
+  DenunciaReceita,
 };
 
 let iniciado = false;

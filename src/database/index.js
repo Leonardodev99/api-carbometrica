@@ -15,6 +15,7 @@ import Sessao from "../models/Sessao.js";
 import Vinculo from "../models/Vinculo.js";
 import Dispositivo from "../models/Dispositivo.js";
 import VinculoEvento from "../models/VinculoEvento.js";
+import DenunciaReceita from "../models/DenunciaReceita.js";
 
 const models = [
   Usuario,
@@ -32,6 +33,7 @@ const models = [
   Vinculo,
   Dispositivo,
   VinculoEvento,
+  DenunciaReceita,
 ];
 
 const connection = new Sequelize(dbConfig);

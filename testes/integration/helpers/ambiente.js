@@ -26,6 +26,7 @@ export const {
   Vinculo,
   VinculoEvento,
   Dispositivo,
+  DenunciaReceita,
 } = connection.models;
 export { connection };
 
@@ -100,6 +101,7 @@ export async function limparBase() {
   garantirBaseDeTestes();
   const ordem = [
     RegistoConsumo,
+    DenunciaReceita,
     ReceitaIngrediente,
     Receita,
     MedidaCaseira,

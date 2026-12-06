@@ -79,3 +79,6 @@ export const limiteConvite = criar({ janela: HORA, max: 20, chave: (req) => req.
 // Registar o aparelho para push (usar DEPOIS do auth): 30 por hora por usuário. A app só o faz
 // depois do login ou quando o token muda; o limite trava abusos.
 export const limiteDispositivo = criar({ janela: HORA, max: 30, chave: (req) => req.usuario.id });
+
+// Denunciar receitas (usar DEPOIS do auth): 20 por hora por usuário. Trava denúncias em massa.
+export const limiteDenuncia = criar({ janela: HORA, max: 20, chave: (req) => req.usuario.id });

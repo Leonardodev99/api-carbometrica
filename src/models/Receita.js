@@ -107,6 +107,13 @@ export default class Receita extends Model {
           allowNull: false,
           defaultValue: DataTypes.NOW,
         },
+        // Moderação (feita pelo admin DEPOIS de a receita ser pública). Uma receita ocultada tem
+        // publica = false e ocultada_em preenchido. Só se mexe nisto pelos métodos ocultar,
+        // restaurar e pedirRevisao.
+        ocultada_em: { type: DataTypes.DATE, allowNull: true },
+        ocultada_por: { type: DataTypes.UUID, allowNull: true },
+        motivo_moderacao: { type: DataTypes.TEXT, allowNull: true },
+        revisao_pedida_em: { type: DataTypes.DATE, allowNull: true },
       },
       {
         sequelize,
@@ -205,6 +212,64 @@ export default class Receita extends Model {
   async ajustarPorcoes(n) {
     this.num_porcoes = n;
     return this.save(); // o hook beforeSave recalcula carbo_por_porcao_g
+  }
+
+  // O que se mostra da moderação: a autora vê o motivo, mas não o id do admin.
+  // (O cliente nunca vê os campos soltos: só o objeto "moderacao", ou null.)
+  toJSON() {
+    const dados = super.toJSON();
+    // consulta parcial (ex.: só id e nome, num include) que não trouxe estes campos: não inventa nada
+    const atributos = this._options?.attributes;
+    const carregado = !Array.isArray(atributos) || atributos.includes("ocultada_em");
+    if (carregado) {
+      dados.moderacao = dados.ocultada_em
+        ? {
+            ocultada_em: dados.ocultada_em,
+            motivo: dados.motivo_moderacao,
+            revisao_pedida_em: dados.revisao_pedida_em ?? null,
+          }
+        : null;
+    }
+    delete dados.ocultada_em;
+    delete dados.ocultada_por;
+    delete dados.motivo_moderacao;
+    delete dados.revisao_pedida_em;
+    return dados;
+  }
+
+  estaOcultada() {
+    return Boolean(this.ocultada_em);
+  }
+
+  // ocultar(adminId, motivo): tira a receita do público e guarda o motivo. Também serve para manter
+  // oculta uma receita cuja revisão foi pedida (atualiza o motivo e limpa o pedido de revisão).
+  async ocultar(adminId, motivo, { transaction } = {}) {
+    const texto = typeof motivo === "string" ? motivo.trim() : "";
+    if (texto.length < 3 || texto.length > 500) {
+      throw erroValidacao("O motivo deve ter entre 3 e 500 caracteres", "motivo", motivo);
+    }
+    this.publica = false;
+    this.ocultada_em = new Date();
+    this.ocultada_por = adminId;
+    this.motivo_moderacao = texto;
+    this.revisao_pedida_em = null;
+    return this.save({ transaction });
+  }
+
+  // restaurar(): volta a ser pública e apaga o rasto da moderação
+  async restaurar({ transaction } = {}) {
+    this.publica = true;
+    this.ocultada_em = null;
+    this.ocultada_por = null;
+    this.motivo_moderacao = null;
+    this.revisao_pedida_em = null;
+    return this.save({ transaction });
+  }
+
+  // a autora pede ao admin que reveja a receita (já corrigida)
+  async pedirRevisao({ transaction } = {}) {
+    this.revisao_pedida_em = new Date();
+    return this.save({ transaction });
   }
 
   // tornarPublica(): só receitas com pelo menos um ingrediente
