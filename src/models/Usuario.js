@@ -136,6 +136,12 @@ export default class Usuario extends Model {
       token_versao: (this.token_versao ?? 0) + 1,
     });
   }
+
+  // Termina todas as sessões (tokens de acesso e refresh tokens) sem mudar a senha.
+  async terminarSessoes() {
+    await this.increment("token_versao");
+  }
+
   checkPassword(password) {
     return bcrypt.compare(password, this.senha_hash);
   }

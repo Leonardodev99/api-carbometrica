@@ -11,6 +11,7 @@ import Receita from "../models/Receita.js";
 import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
 import RegistoConsumo from "../models/RegistoConsumo.js";
 import RedefinicaoSenha from "../models/RedefinicaoSenha.js";
+import Sessao from "../models/Sessao.js";
 
 const models = [
   Usuario,
@@ -24,6 +25,7 @@ const models = [
   ReceitaIngrediente,
   RegistoConsumo,
   RedefinicaoSenha,
+  Sessao,
 ];
 
 const connection = new Sequelize(dbConfig);

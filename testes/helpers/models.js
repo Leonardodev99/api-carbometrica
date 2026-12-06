@@ -10,6 +10,7 @@ import Receita from "../../src/models/Receita.js";
 import ReceitaIngrediente from "../../src/models/ReceitaIngrediente.js";
 import RegistoConsumo from "../../src/models/RegistoConsumo.js";
 import RedefinicaoSenha from "../../src/models/RedefinicaoSenha.js";
+import Sessao from "../../src/models/Sessao.js";
 
 const models = {
   Usuario,
@@ -23,6 +24,7 @@ const models = {
   ReceitaIngrediente,
   RegistoConsumo,
   RedefinicaoSenha,
+  Sessao,
 };
 
 let iniciado = false;

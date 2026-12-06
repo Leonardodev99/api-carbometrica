@@ -30,6 +30,7 @@ describe("rotas protegidas", () => {
     ["GET", "/consumos"],
     ["GET", "/consumos/resumo"],
     ["GET", "/auth/me"],
+    ["POST", "/auth/logout-todos"],
     ["POST", "/ingredientes"],
     ["POST", "/receitas"],
     ["POST", "/consumos"],
@@ -44,6 +45,8 @@ describe("rotas protegidas", () => {
     ["POST", "/auth/login"],
     ["POST", "/auth/esqueci-senha"],
     ["POST", "/auth/redefinir-senha"],
+    ["POST", "/auth/refresh"],
+    ["POST", "/auth/logout"],
     ["POST", "/users"],
   ])("%s %s é pública (sem token não dá 401)", async (metodo, caminho) => {
     expect((await req(metodo, caminho, { json: {} })).status).toBe(400);

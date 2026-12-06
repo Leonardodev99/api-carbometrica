@@ -67,3 +67,7 @@ export const limiteRedefinirSenha = criar({ janela: 15 * MINUTO, max: 100, chave
 // O valor é generoso de propósito: várias pessoas na mesma rede (escola, escritório, rede móvel
 // com CGNAT) partilham o IP. Para apertar ou aliviar, muda só o "max".
 export const limiteRegisto = criar({ janela: HORA, max: 10, chave: porIp });
+
+// Renovar e terminar sessão: 60 por 15 min por IP. O refresh token tem 256 bits (não se adivinha);
+// o limite só protege a base de dados de abusos.
+export const limiteRefresh = criar({ janela: 15 * MINUTO, max: 60, chave: porIp });

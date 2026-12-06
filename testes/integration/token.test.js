@@ -29,13 +29,13 @@ describe("gerarToken", () => {
     expect(Object.keys(carga).sort()).toEqual(["exp", "iat", "id", "tv"]);
   });
 
-  it("usa TOKEN_EXPIRATION (por omissão 7 dias)", () => {
+  it("usa TOKEN_EXPIRATION (por omissão 15 minutos: a app renova com o refresh token)", () => {
     vi.stubEnv("TOKEN_SECRET", SEGREDO);
     vi.stubEnv("TOKEN_EXPIRATION", "1h");
     const a = jwt.decode(gerarToken({ id: ID }));
     expect(a.exp - a.iat).toBe(3600);
     vi.stubEnv("TOKEN_EXPIRATION", "");
     const b = jwt.decode(gerarToken({ id: ID }));
-    expect(b.exp - b.iat).toBe(7 * 24 * 3600);
+    expect(b.exp - b.iat).toBe(15 * 60);
   });
 });

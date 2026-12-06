@@ -1,6 +1,8 @@
 import { gerarToken } from "../utils/token.js";
 import bcrypt from "bcryptjs";
 import Usuario from "../models/Usuario.js";
+import Sessao from "../models/Sessao.js";
+import { iniciarSessao } from "../services/SessaoService.js";
 import RedefinicaoSenha, { VALIDADE_MINUTOS } from "../models/RedefinicaoSenha.js";
 import { enviarCodigoRedefinicao } from "../services/EmailService.js";
 
@@ -40,7 +42,7 @@ class AuthController {
         return res.status(401).json({ erro: "Email ou senha inválidos" });
       }
 
-      return res.json({ token: gerarToken(usuario), usuario });
+      return res.json({ ...(await iniciarSessao(usuario, req)), usuario });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ erro: "Erro interno do servidor" });
@@ -111,6 +113,58 @@ class AuthController {
       await RedefinicaoSenha.limpar(usuario);
 
       return res.json({ mensagem: "Senha redefinida. Já podes entrar com a nova senha." });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/refresh   { refresh_token }   (público: o refresh token é a credencial)
+  // Troca o refresh token por um token de acesso novo e um refresh token novo (rotação).
+  async refresh(req, res) {
+    try {
+      const { refresh_token } = req.body;
+      if (!refresh_token || typeof refresh_token !== "string") {
+        return res.status(400).json({ erro: "refresh_token é obrigatório" });
+      }
+
+      const renovada = await Sessao.rodar(refresh_token, { user_agent: req.get("user-agent") });
+      // mesma resposta para token desconhecido, expirado, já usado ou de sessão terminada
+      if (!renovada) {
+        return res.status(401).json({ erro: "Sessão inválida ou expirada. Entra novamente" });
+      }
+
+      return res.json({
+        token: gerarToken(renovada.usuario),
+        refresh_token: renovada.refresh_token,
+      });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/logout   { refresh_token }   (público: funciona mesmo com o token de acesso expirado)
+  // Termina a sessão deste dispositivo. Responde sempre 204, exista o token ou não.
+  async logout(req, res) {
+    try {
+      const { refresh_token } = req.body;
+      if (!refresh_token || typeof refresh_token !== "string") {
+        return res.status(400).json({ erro: "refresh_token é obrigatório" });
+      }
+      await Sessao.terminar(refresh_token);
+      return res.status(204).end();
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/logout-todos   (precisa de token) — termina as sessões de TODOS os dispositivos
+  async logoutTodos(req, res) {
+    try {
+      await req.usuario.terminarSessoes();
+      return res.status(204).end();
     } catch (error) {
       console.error(error);
       return res.status(500).json({ erro: "Erro interno do servidor" });

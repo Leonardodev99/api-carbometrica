@@ -22,6 +22,7 @@ export const {
   ReceitaIngrediente,
   RegistoConsumo,
   RedefinicaoSenha,
+  Sessao,
 } = connection.models;
 export { connection };
 
@@ -104,6 +105,7 @@ export async function limparBase() {
     CategoriaIngrediente,
     FonteDados,
     RedefinicaoSenha,
+    Sessao,
     PerfilSaude,
     Usuario,
   ];
