@@ -13,4 +13,10 @@ router.get(
   RegistoConsumoController.resumoDoPaciente,
 );
 
+router.get(
+  "/resumo-periodo",
+  soNutricionistaVinculado("usuarioId"),
+  RegistoConsumoController.resumoPeriodoDoPaciente,
+);
+
 export default router;

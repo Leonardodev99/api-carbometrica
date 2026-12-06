@@ -100,6 +100,143 @@ describe("sem vínculo ativo, ninguém de fora vê os consumos (403)", () => {
   });
 });
 
+const periodo = (quem, alvo, consulta = "") =>
+  req("GET", `/users/${alvo.usuario.id}/consumos/resumo-periodo${consulta}`, { token: quem.token });
+
+describe("resumo de vários dias (gráficos semanais)", () => {
+  beforeEach(async () => {
+    vinculoId = await vincular(nut, ana);
+  });
+
+  it("dia a dia, só do paciente, com os dias sem registos a zero", async () => {
+    const r = await periodo(nut, ana, "?de=2026-03-09&ate=2026-03-12");
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({
+      de: "2026-03-09",
+      ate: "2026-03-12",
+      total_dias: 4,
+      meta_carbo_dia_g: 200,
+      meta_carbo_refeicao_g: 60,
+    });
+    expect(r.corpo.dias.map((d) => d.data)).toEqual([
+      "2026-03-09",
+      "2026-03-10",
+      "2026-03-11",
+      "2026-03-12",
+    ]);
+    const [d9, d10, d11, d12] = r.corpo.dias;
+    expect(d9).toMatchObject({ total_g: 0, num_registos: 0, por_refeicao_g: {} });
+    expect(d10.num_registos).toBe(2);
+    expect(d10.por_refeicao_g.almoco).toBe(30);
+    expect(d10.total_g).toBeGreaterThan(30);
+    expect(d11).toMatchObject({
+      total_g: 10,
+      por_refeicao_g: { lanche: 10 },
+      percentagem_da_meta: 5,
+      acima_da_meta: false,
+    });
+    expect(d12.total_g).toBe(0);
+    // os 99 g do Rui e os 77 g do nutricionista não entram
+    expect(r.corpo.totais.total_g).toBe(d10.total_g + 10);
+    expect(r.corpo.totais).toMatchObject({ dias_com_registo: 2, dias_acima_da_meta: 0 });
+    expect(r.corpo.totais.maximo).toMatchObject({ data: "2026-03-10" });
+  });
+
+  it("assinala dias e refeições acima das metas", async () => {
+    await consumir(ana, {
+      refeicao: "jantar",
+      carbo_consumido_g: 70,
+      data_hora: "2026-03-12T19:00:00Z",
+    });
+    await consumir(ana, {
+      refeicao: "almoco",
+      carbo_consumido_g: 150,
+      data_hora: "2026-03-12T11:00:00Z",
+    });
+    const d12 = (await periodo(nut, ana, "?de=2026-03-12&ate=2026-03-12")).corpo.dias[0];
+    expect(d12).toMatchObject({ total_g: 220, percentagem_da_meta: 110, acima_da_meta: true });
+    expect(d12.refeicoes_acima_da_meta).toEqual(["almoco", "jantar"]);
+  });
+
+  it("o dia conta em Angola: 23:30 UTC já é o dia seguinte", async () => {
+    await consumir(ana, {
+      refeicao: "ceia",
+      carbo_consumido_g: 40,
+      data_hora: "2026-03-11T23:30:00Z",
+    });
+    const r = await periodo(nut, ana, "?de=2026-03-11&ate=2026-03-12");
+    expect(r.corpo.dias.map((d) => d.total_g)).toEqual([10, 40]);
+  });
+
+  it("sem datas: os últimos 7 dias até hoje, e o que se registou agora aparece no último", async () => {
+    await consumir(ana, { refeicao: "lanche", carbo_consumido_g: 12 });
+    const r = await periodo(nut, ana);
+    expect(r.status).toBe(200);
+    expect(r.corpo.total_dias).toBe(7);
+    const hoje = new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10);
+    expect(r.corpo.ate).toBe(hoje);
+    expect(r.corpo.dias.at(-1)).toMatchObject({ data: hoje, total_g: 12 });
+  });
+
+  it("paciente sem perfil nem consumos: zeros e metas nulas, sem erro", async () => {
+    const nova = await criarUsuario("Nova");
+    await vincular(nut, nova);
+    const r = await periodo(nut, nova, "?de=2026-03-09&ate=2026-03-10");
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({
+      meta_carbo_dia_g: null,
+      totais: { total_g: 0, dias_com_registo: 0, maximo: null, dias_acima_da_meta: null },
+    });
+    expect(r.corpo.dias[0]).toMatchObject({ percentagem_da_meta: null, acima_da_meta: null });
+  });
+
+  it("pedidos inválidos → 400 (e 93 dias é o máximo)", async () => {
+    for (const consulta of [
+      "?de=10-03-2026",
+      "?ate=ontem",
+      "?de=2026-02-31",
+      "?de=2026-03-10&ate=2026-03-09",
+      "?de=2026-03-01&ate=2026-06-02",
+    ]) {
+      expect((await periodo(nut, ana, consulta)).status, consulta).toBe(400);
+    }
+    const maximo = await periodo(nut, ana, "?de=2026-03-01&ate=2026-06-01");
+    expect(maximo.status).toBe(200);
+    expect(maximo.corpo.total_dias).toBe(93);
+  });
+
+  it("só leitura: POST não existe", async () => {
+    const r = await req("POST", `/users/${ana.usuario.id}/consumos/resumo-periodo`, {
+      token: nut.token,
+      json: {},
+    });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("as mesmas regras de acesso do resto dos consumos", async () => {
+    for (const quem of [outraNut, rui, adm, ana])
+      expect((await periodo(quem, ana)).status).toBe(403);
+    expect((await periodo(nut, rui)).status).toBe(403);
+    expect((await req("GET", `/users/${ana.usuario.id}/consumos/resumo-periodo`)).status).toBe(401);
+    await req("DELETE", `/vinculos/${vinculoId}`, { token: ana.token });
+    expect((await periodo(nut, ana)).status).toBe(403);
+  });
+
+  it("perder o papel de nutricionista corta o acesso", async () => {
+    await req("PUT", `/users/${nut.usuario.id}/papel`, {
+      token: adm.token,
+      json: { papel: "usuario" },
+    });
+    expect((await periodo(nut, ana)).status).toBe(403);
+  });
+
+  it("convite ainda pendente não dá acesso", async () => {
+    const outra = await criarUsuario("Pendente");
+    await req("POST", "/vinculos", { token: nut.token, json: { email: outra.usuario.email } });
+    expect((await periodo(nut, outra)).status).toBe(403);
+  });
+});
+
 describe("nutricionista com vínculo ativo", () => {
   beforeEach(async () => {
     vinculoId = await vincular(nut, ana);

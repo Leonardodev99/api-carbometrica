@@ -3,6 +3,7 @@ import RegistoConsumo, { REFEICOES } from "../models/RegistoConsumo.js";
 import Receita from "../models/Receita.js";
 import PerfilSaude from "../models/PerfilSaude.js";
 import { dataLocal } from "../utils/fuso.js";
+import { resolverPeriodo, montarResumo } from "../services/ResumoPeriodoService.js";
 
 const LIMITE_POR_PAGINA = 20;
 const LIMITE_MAXIMO = 100;
@@ -141,6 +142,34 @@ async function resumirConsumos(usuarioId, req, res) {
   }
 }
 
+// Totais dia a dia de uma pessoa, para gráficos (ver ResumoPeriodoService)
+async function resumirPeriodo(usuarioId, req, res) {
+  try {
+    const periodo = resolverPeriodo({ de: req.query.de, ate: req.query.ate });
+    if (periodo.erro) return res.status(400).json({ erro: periodo.erro });
+
+    const { de, ate } = periodo;
+    const [registos, perfil] = await Promise.all([
+      RegistoConsumo.findAll({
+        where: {
+          usuario_id: usuarioId,
+          data_hora: {
+            [Op.gte]: RegistoConsumo.intervaloDoDia(de).inicio,
+            [Op.lt]: RegistoConsumo.intervaloDoDia(ate).fim,
+          },
+        },
+        attributes: ["data_hora", "refeicao", "carbo_consumido_g"],
+        order: [["data_hora", "ASC"]],
+      }),
+      PerfilSaude.findOne({ where: { usuario_id: usuarioId } }),
+    ]);
+
+    return res.json(montarResumo({ de, ate, registos, perfil }));
+  } catch (error) {
+    return tratarErro(error, res);
+  }
+}
+
 class RegistoConsumoController {
   // POST /consumos
   // { refeicao, receita_id?, porcoes_consumidas?, data_hora?, carbo_consumido_g? }
@@ -217,6 +246,11 @@ class RegistoConsumoController {
   // GET /users/:usuarioId/consumos/resumo?data= — só leitura, para o nutricionista vinculado
   async resumoDoPaciente(req, res) {
     return resumirConsumos(req.params.usuarioId, req, res);
+  }
+
+  // GET /users/:usuarioId/consumos/resumo-periodo?de=&ate= — só leitura, para o nutricionista vinculado
+  async resumoPeriodoDoPaciente(req, res) {
+    return resumirPeriodo(req.params.usuarioId, req, res);
   }
 
   // GET /consumos/:id
