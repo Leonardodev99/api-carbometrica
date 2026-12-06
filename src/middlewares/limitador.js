@@ -71,3 +71,7 @@ export const limiteRegisto = criar({ janela: HORA, max: 10, chave: porIp });
 // Renovar e terminar sessão: 60 por 15 min por IP. O refresh token tem 256 bits (não se adivinha);
 // o limite só protege a base de dados de abusos.
 export const limiteRefresh = criar({ janela: 15 * MINUTO, max: 60, chave: porIp });
+
+// Convidar nutricionista/paciente: 20 por hora por usuário (usar DEPOIS do auth). Trava o spam de
+// convites e a procura de emails; cada pessoa tem o seu contador.
+export const limiteConvite = criar({ janela: HORA, max: 20, chave: (req) => req.usuario.id });

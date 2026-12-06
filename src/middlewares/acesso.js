@@ -1,3 +1,5 @@
+import Vinculo from "../models/Vinculo.js";
+
 // Usar DEPOIS do auth. O parâmetro indica qual parâmetro da rota tem o id do utilizador.
 
 // Só o próprio utilizador (nem o admin passa): foto, senha.
@@ -18,5 +20,20 @@ export function proprioOuAdmin(param = "id") {
       return res.status(403).json({ erro: "Sem permissão para aceder a estes dados" });
     }
     return next();
+  };
+}
+
+// O próprio, um admin, ou um nutricionista com vínculo ATIVO com essa pessoa (perfil e metas).
+// O papel vem de req.usuario (lido da base de dados em cada pedido): se o admin tirar o papel de
+// nutricionista, o acesso acaba logo, mesmo com o vínculo ainda gravado.
+export function proprioAdminOuNutricionistaVinculado(param = "id") {
+  return async (req, res, next) => {
+    const alvo = req.params[param];
+    if (req.usuario?.id === alvo || req.usuario?.papel === "admin") return next();
+
+    if (req.usuario?.papel === "nutricionista" && (await Vinculo.ativo(req.usuario.id, alvo))) {
+      return next();
+    }
+    return res.status(403).json({ erro: "Sem permissão para aceder a estes dados" });
   };
 }

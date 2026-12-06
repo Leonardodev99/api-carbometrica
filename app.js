@@ -14,6 +14,7 @@ import ingredienteRoutes from "./src/routes/ingredienteRoutes.js";
 import receitaRoutes from "./src/routes/receitaRoutes.js";
 import registoConsumoRoutes from "./src/routes/registoConsumoRoutes.js";
 import authRoutes from "./src/routes/authRoutes.js";
+import vinculoRoutes from "./src/routes/vinculoRoutes.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -46,6 +47,7 @@ class App {
     this.app.use("/ingredientes", ingredienteRoutes);
     this.app.use("/receitas", receitaRoutes);
     this.app.use("/consumos", registoConsumoRoutes);
+    this.app.use("/vinculos", vinculoRoutes);
   }
 
   errorHandler() {

@@ -1,5 +1,10 @@
-import { describe, it, expect, vi } from "vitest";
-import { soProprio, proprioOuAdmin } from "../../../src/middlewares/acesso.js";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import Vinculo from "../../../src/models/Vinculo.js";
+import {
+  soProprio,
+  proprioOuAdmin,
+  proprioAdminOuNutricionistaVinculado,
+} from "../../../src/middlewares/acesso.js";
 import { criarReq, criarRes } from "../../helpers/http.js";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -73,6 +78,57 @@ describe("middleware proprioOuAdmin", () => {
 
   it("sem req.usuario não passa", () => {
     const { res, next } = executar(proprioOuAdmin(), undefined, { id: A });
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe("middleware proprioAdminOuNutricionistaVinculado", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function correr(usuario, params, vinculoAtivo = false) {
+    const espiao = vi.spyOn(Vinculo, "ativo").mockResolvedValue(vinculoAtivo);
+    const req = criarReq({ usuario, params });
+    const res = criarRes();
+    const next = vi.fn();
+    await proprioAdminOuNutricionistaVinculado("usuarioId")(req, res, next);
+    return { res, next, espiao };
+  }
+
+  it("passa o próprio e o admin sem consultar a base de dados", async () => {
+    const a = await correr({ id: A, papel: "usuario" }, { usuarioId: A });
+    expect(a.next).toHaveBeenCalledTimes(1);
+    expect(a.espiao).not.toHaveBeenCalled();
+    const b = await correr({ id: A, papel: "admin" }, { usuarioId: B });
+    expect(b.next).toHaveBeenCalledTimes(1);
+    expect(b.espiao).not.toHaveBeenCalled();
+  });
+
+  it("nutricionista com vínculo ativo passa; consulta o par certo", async () => {
+    const { next, espiao } = await correr(
+      { id: A, papel: "nutricionista" },
+      { usuarioId: B },
+      true,
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(espiao).toHaveBeenCalledWith(A, B);
+  });
+
+  it("nutricionista sem vínculo ativo → 403", async () => {
+    const { res, next } = await correr({ id: A, papel: "nutricionista" }, { usuarioId: B }, false);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("usuário comum nunca passa, mesmo que houvesse vínculo, e nem consulta a base de dados", async () => {
+    const { res, next, espiao } = await correr({ id: A, papel: "usuario" }, { usuarioId: B }, true);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(403);
+    expect(espiao).not.toHaveBeenCalled();
+  });
+
+  it("sem req.usuario → 403", async () => {
+    const { res, next } = await correr(undefined, { usuarioId: B }, true);
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
   });

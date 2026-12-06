@@ -26,6 +26,7 @@ router.put("/:id/papel", auth, exigirPapel("admin"), UsuarioController.atualizar
 router.get("/:id", auth, proprioOuAdmin(), UsuarioController.show);
 router.put("/:id", auth, proprioOuAdmin(), UsuarioController.update);
 router.delete("/:id", auth, proprioOuAdmin(), UsuarioController.destroy);
-router.use("/:usuarioId/perfil", auth, proprioOuAdmin("usuarioId"), perfilSaudeRoutes);
+// perfil de saúde: o próprio, o admin ou o nutricionista vinculado (as permissões estão nas rotas do perfil)
+router.use("/:usuarioId/perfil", auth, perfilSaudeRoutes);
 
 export default router;

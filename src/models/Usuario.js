@@ -116,6 +116,11 @@ export default class Usuario extends Model {
     this.hasMany(models.Ingrediente, { foreignKey: "revisado_por", as: "ingredientesRevistos" });
     this.hasMany(models.Receita, { foreignKey: "usuario_id", as: "receitas" });
     this.hasMany(models.RegistoConsumo, { foreignKey: "usuario_id", as: "consumos" });
+    this.hasMany(models.Vinculo, {
+      foreignKey: "nutricionista_id",
+      as: "vinculosComoNutricionista",
+    });
+    this.hasMany(models.Vinculo, { foreignKey: "paciente_id", as: "vinculosComoPaciente" });
   }
 
   podeRevisarIngredientes() {

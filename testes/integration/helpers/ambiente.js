@@ -23,6 +23,7 @@ export const {
   RegistoConsumo,
   RedefinicaoSenha,
   Sessao,
+  Vinculo,
 } = connection.models;
 export { connection };
 
@@ -106,6 +107,7 @@ export async function limparBase() {
     FonteDados,
     RedefinicaoSenha,
     Sessao,
+    Vinculo,
     PerfilSaude,
     Usuario,
   ];
