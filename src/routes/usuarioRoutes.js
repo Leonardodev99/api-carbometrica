@@ -6,7 +6,8 @@ import { uploadImagem } from "../middlewares/upload.js";
 import auth from "../middlewares/auth.js";
 import exigirPapel from "../middlewares/papel.js";
 import { proprioOuAdmin } from "../middlewares/acesso.js";
-import { limiteRegisto } from "../middlewares/limitador.js";
+import { limiteRegisto, limiteDispositivo } from "../middlewares/limitador.js";
+import DispositivoController from "../controllers/DispositivoController.js";
 
 const router = Router();
 
@@ -18,6 +19,9 @@ router.post("/", limiteRegisto, UsuarioController.store);
 router.put("/me/senha", auth, UsuarioController.updatePassword);
 router.post("/me/foto", auth, uploadImagem.single("foto"), UsuarioController.salvarFoto);
 router.delete("/me/foto", auth, UsuarioController.removerFoto);
+// aparelhos para notificações push (token do Expo)
+router.post("/me/dispositivos", auth, limiteDispositivo, DispositivoController.registar);
+router.delete("/me/dispositivos", auth, DispositivoController.remover);
 
 // só admin
 router.get("/", auth, exigirPapel("admin"), UsuarioController.index);

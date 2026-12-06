@@ -12,6 +12,8 @@ import RegistoConsumo from "../../src/models/RegistoConsumo.js";
 import RedefinicaoSenha from "../../src/models/RedefinicaoSenha.js";
 import Sessao from "../../src/models/Sessao.js";
 import Vinculo from "../../src/models/Vinculo.js";
+import VinculoEvento from "../../src/models/VinculoEvento.js";
+import Dispositivo from "../../src/models/Dispositivo.js";
 
 const models = {
   Usuario,
@@ -27,6 +29,8 @@ const models = {
   RedefinicaoSenha,
   Sessao,
   Vinculo,
+  VinculoEvento,
+  Dispositivo,
 };
 
 let iniciado = false;

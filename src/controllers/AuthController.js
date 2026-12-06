@@ -2,6 +2,7 @@ import { gerarToken } from "../utils/token.js";
 import bcrypt from "bcryptjs";
 import Usuario from "../models/Usuario.js";
 import Sessao from "../models/Sessao.js";
+import Dispositivo from "../models/Dispositivo.js";
 import { iniciarSessao } from "../services/SessaoService.js";
 import RedefinicaoSenha, { VALIDADE_MINUTOS } from "../models/RedefinicaoSenha.js";
 import { enviarCodigoRedefinicao } from "../services/EmailService.js";
@@ -164,6 +165,8 @@ class AuthController {
   async logoutTodos(req, res) {
     try {
       await req.usuario.terminarSessoes();
+      // sem sessões, sem push: a app volta a registar o aparelho no próximo login
+      await Dispositivo.destroy({ where: { usuario_id: req.usuario.id } });
       return res.status(204).end();
     } catch (error) {
       console.error(error);

@@ -9,6 +9,7 @@ const router = Router();
 router.use(auth);
 
 router.get("/", VinculoController.index);
+router.get("/historico", VinculoController.historico);
 router.post("/", limiteConvite, VinculoController.store);
 router.post("/:id/aceitar", VinculoController.aceitar);
 router.delete("/:id", VinculoController.destroy);

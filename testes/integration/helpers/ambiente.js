@@ -24,6 +24,8 @@ export const {
   RedefinicaoSenha,
   Sessao,
   Vinculo,
+  VinculoEvento,
+  Dispositivo,
 } = connection.models;
 export { connection };
 
@@ -107,7 +109,9 @@ export async function limparBase() {
     FonteDados,
     RedefinicaoSenha,
     Sessao,
+    VinculoEvento,
     Vinculo,
+    Dispositivo,
     PerfilSaude,
     Usuario,
   ];

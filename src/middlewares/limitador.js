@@ -75,3 +75,7 @@ export const limiteRefresh = criar({ janela: 15 * MINUTO, max: 60, chave: porIp 
 // Convidar nutricionista/paciente: 20 por hora por usuário (usar DEPOIS do auth). Trava o spam de
 // convites e a procura de emails; cada pessoa tem o seu contador.
 export const limiteConvite = criar({ janela: HORA, max: 20, chave: (req) => req.usuario.id });
+
+// Registar o aparelho para push (usar DEPOIS do auth): 30 por hora por usuário. A app só o faz
+// depois do login ou quando o token muda; o limite trava abusos.
+export const limiteDispositivo = criar({ janela: HORA, max: 30, chave: (req) => req.usuario.id });

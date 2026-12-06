@@ -121,6 +121,7 @@ export default class Usuario extends Model {
       as: "vinculosComoNutricionista",
     });
     this.hasMany(models.Vinculo, { foreignKey: "paciente_id", as: "vinculosComoPaciente" });
+    this.hasMany(models.Dispositivo, { foreignKey: "usuario_id", as: "dispositivos" });
   }
 
   podeRevisarIngredientes() {
