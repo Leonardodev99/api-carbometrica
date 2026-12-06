@@ -1,11 +1,10 @@
 import multer from "multer";
+import { randomUUID } from "node:crypto";
 import { extname, resolve, dirname } from "path";
 import { fileURLToPath } from "url";
 import { mkdirSync } from "fs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const aleatorio = () => Math.floor(Math.random() * 10000 + 10000);
-
 export const PASTA_IMAGENS = resolve(__dirname, "..", "..", "uploads", "images");
 mkdirSync(PASTA_IMAGENS, { recursive: true });
 
@@ -16,6 +15,7 @@ function erroFormato() {
 }
 
 // a extensão vem do tipo permitido, não do nome que o cliente enviou
+// (o fileFilter só deixa passar estes tipos; sem correspondência fica sem extensão)
 const EXTENSOES = {
   "image/png": ".png",
   "image/jpeg": ".jpg",
@@ -26,8 +26,9 @@ const EXTENSOES = {
 const storageImagens = multer.diskStorage({
   destination: (req, file, cb) => cb(null, PASTA_IMAGENS),
   filename: (req, file, cb) => {
-    const extensao = EXTENSOES[file.mimetype] ?? extname(file.originalname).toLowerCase();
-    cb(null, `${Date.now()}_${aleatorio()}${extensao}`);
+    // nome impossível de adivinhar (UUID v4, 122 bits aleatórios): as imagens abrem sem token,
+    // por isso o nome é a única "chave" de acesso. Nunca vem nada do nome enviado pelo cliente.
+    cb(null, `${randomUUID()}${EXTENSOES[file.mimetype] ?? ""}`);
   },
 });
 

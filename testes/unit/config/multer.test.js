@@ -39,8 +39,29 @@ describe("imagemConfig", () => {
       f("image/jpeg", "../../etc/passwd.exe"),
       (e, n) => (nome = n),
     );
-    expect(nome).toMatch(/^\d+_\d{5}\.jpg$/);
+    expect(nome).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.jpg$/,
+    );
     expect(nome).not.toContain("passwd");
+  });
+
+  it("o nome não contém data nem contador (não se adivinha a partir de uma imagem conhecida)", () => {
+    const antes = Date.now();
+    let nome;
+    imagemConfig.storage.getFilename({}, f("image/png"), (e, n) => (nome = n));
+    expect(nome).not.toContain(String(antes).slice(0, 8));
+    expect(nome).not.toMatch(/^\d+_/);
+  });
+
+  it("sem tipo conhecido não herda a extensão do cliente", () => {
+    let nome;
+    imagemConfig.storage.getFilename(
+      {},
+      f("application/x-qualquer", "malicioso.php"),
+      (e, n) => (nome = n),
+    );
+    expect(nome).not.toContain("php");
+    expect(nome).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it.each([
@@ -52,12 +73,12 @@ describe("imagemConfig", () => {
     expect(nome.endsWith(ext)).toBe(true);
   });
 
-  it("dois nomes seguidos não coincidem (quase sempre)", () => {
+  it("nomes gerados em massa nunca coincidem", () => {
     const nomes = new Set();
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 2000; i++) {
       imagemConfig.storage.getFilename({}, f("image/png"), (e, n) => nomes.add(n));
     }
-    expect(nomes.size).toBeGreaterThan(1);
+    expect(nomes.size).toBe(2000);
   });
 });
 
