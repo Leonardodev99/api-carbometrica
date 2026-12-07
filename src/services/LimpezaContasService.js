@@ -1,5 +1,6 @@
 import { Op } from "sequelize";
 import Usuario from "../models/Usuario.js";
+import { apagarEmLotes } from "../utils/lotes.js";
 
 export const DIAS_PADRAO = 7;
 export const LOTE_PADRAO = 500;
@@ -36,28 +37,14 @@ export async function limparContasNaoConfirmadas({
     criado_em: { [Op.lt]: limite },
   };
 
-  if (simular) {
-    return {
-      dias: diasValidos,
-      limite,
-      simulacao: true,
-      encontradas: await Usuario.count({ where }),
-      apagadas: 0,
-    };
-  }
-
-  // em lotes, para não bloquear a tabela com um único DELETE enorme
-  let apagadas = 0;
-  for (;;) {
-    const ids = (await Usuario.findAll({ where, attributes: ["id"], limit: lote })).map(
-      (u) => u.id,
-    );
-    if (ids.length === 0) break;
-    // repete as condições no DELETE: se entretanto a conta foi confirmada, não se apaga
-    apagadas += await Usuario.destroy({ where: { ...where, id: { [Op.in]: ids } } });
-    if (ids.length < lote) break;
-  }
-  return { dias: diasValidos, limite, simulacao: false, encontradas: apagadas, apagadas };
+  const encontradasOuApagadas = await apagarEmLotes(Usuario, where, { lote, simular });
+  return {
+    dias: diasValidos,
+    limite,
+    simulacao: simular,
+    encontradas: encontradasOuApagadas,
+    apagadas: simular ? 0 : encontradasOuApagadas,
+  };
 }
 
 // Lê os argumentos da linha de comandos: --dias=N e --simular

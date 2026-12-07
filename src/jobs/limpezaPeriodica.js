@@ -1,8 +1,10 @@
 import { limparContasNaoConfirmadas, lerDias } from "../services/LimpezaContasService.js";
+import { limparSessoes } from "../services/LimpezaSessoesService.js";
 
 const HORA_MS = 60 * 60 * 1000;
 
-// Limpeza periódica das contas nunca confirmadas. Chama-se UMA vez no arranque do servidor
+// Limpeza periódica: contas nunca confirmadas e sessões (refresh tokens) expiradas ou revogadas.
+// Cada tarefa corre à parte: se uma falhar, a outra corre na mesma. Chama-se UMA vez no arranque do servidor
 // (no ficheiro que faz `listen`, nunca no app.js, que os testes também carregam):
 //
 //     import { iniciarLimpezaPeriodica } from "./src/jobs/limpezaPeriodica.js";
@@ -13,11 +15,12 @@ const HORA_MS = 60 * 60 * 1000;
 //
 // Variáveis de ambiente: LIMPEZA_DESLIGADA=true desliga; LIMPEZA_CONTAS_DIAS muda o prazo (7).
 // Devolve `parar()`. O temporizador não impede o processo de terminar.
-// `executar` e `atrasoInicialMs` existem para os testes.
+// `executar`, `executarSessoes` e `atrasoInicialMs` existem para os testes.
 export function iniciarLimpezaPeriodica({
   intervaloHoras = 24,
   atrasoInicialMs = 60 * 1000,
   executar = limparContasNaoConfirmadas,
+  executarSessoes = limparSessoes,
   env = process.env,
 } = {}) {
   if (String(env.LIMPEZA_DESLIGADA).toLowerCase() === "true") return () => {};
@@ -27,14 +30,25 @@ export function iniciarLimpezaPeriodica({
     if (emCurso) return; // a anterior ainda não acabou
     emCurso = true;
     try {
-      const r = await executar({ dias: lerDias(env.LIMPEZA_CONTAS_DIAS) });
       // só números no log: nunca emails nem nomes
-      if (r.apagadas > 0)
-        console.log(
-          `Limpeza: ${r.apagadas} conta(s) nunca confirmada(s) apagada(s) (> ${r.dias} dias).`,
-        );
-    } catch (erro) {
-      console.error("Limpeza de contas por confirmar falhou:", erro.message);
+      try {
+        const r = await executar({ dias: lerDias(env.LIMPEZA_CONTAS_DIAS) });
+        if (r.apagadas > 0)
+          console.log(
+            `Limpeza: ${r.apagadas} conta(s) nunca confirmada(s) apagada(s) (> ${r.dias} dias).`,
+          );
+      } catch (erro) {
+        console.error("Limpeza de contas por confirmar falhou:", erro.message);
+      }
+      try {
+        const r = await executarSessoes();
+        if (r.apagadas > 0)
+          console.log(
+            `Limpeza: ${r.apagadas} sessão(ões) apagada(s) (${r.expiradas} expirada(s), ${r.revogadas} revogada(s)).`,
+          );
+      } catch (erro) {
+        console.error("Limpeza de sessões falhou:", erro.message);
+      }
     } finally {
       emCurso = false;
     }
