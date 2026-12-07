@@ -59,7 +59,14 @@ class UsuarioController {
 
       let usuario;
       if (pendente) {
-        await pendente.update({ nome, senha_hash, token_versao: (pendente.token_versao ?? 0) + 1 });
+        // criado_em renova-se: é, na prática, um registo novo (o prazo da limpeza das contas
+        // nunca confirmadas conta desde aqui)
+        await pendente.update({
+          nome,
+          senha_hash,
+          token_versao: (pendente.token_versao ?? 0) + 1,
+          criado_em: new Date(),
+        });
         usuario = pendente;
       } else {
         // papel nunca vem do cliente: o registo público cria sempre "usuario"
