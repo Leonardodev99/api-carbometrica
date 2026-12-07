@@ -6,12 +6,16 @@ import Dispositivo from "../models/Dispositivo.js";
 import { iniciarSessao } from "../services/SessaoService.js";
 import RedefinicaoSenha, { VALIDADE_MINUTOS } from "../models/RedefinicaoSenha.js";
 import { enviarCodigoRedefinicao } from "../services/EmailService.js";
+import ConfirmacaoEmail from "../models/ConfirmacaoEmail.js";
+import { enviarConfirmacao } from "../services/ConfirmacaoEmailService.js";
 
 const SENHA_MIN = 8;
 const SENHA_MAX = 72; // limite do bcrypt
 const SALT_ROUNDS = 10;
 
 const MENSAGEM_PEDIDO = "Se o email estiver registado, enviámos um código de 6 dígitos para ele.";
+const MENSAGEM_CONFIRMACAO =
+  "Se houver uma conta por confirmar com este email, enviámos um código de 6 dígitos para ele.";
 const ERRO_CODIGO = "Código inválido ou expirado. Se precisares, pede um novo código.";
 
 const normalizarEmail = (email) => String(email).trim().toLowerCase();
@@ -43,7 +47,72 @@ class AuthController {
         return res.status(401).json({ erro: "Email ou senha inválidos" });
       }
 
+      // a senha está certa mas o email ainda não foi confirmado: não abre sessão. Só quem sabe a
+      // senha vê esta resposta (um desconhecido recebe o 401 igual ao de sempre)
+      if (!usuario.emailConfirmado()) {
+        return res.status(403).json({
+          erro: "Confirma o teu email para entrar. Pede um novo código se precisares.",
+          codigo: "EMAIL_NAO_CONFIRMADO",
+        });
+      }
+
       return res.json({ ...(await iniciarSessao(usuario, req)), usuario });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/confirmar-email   { email, codigo }   (público)
+  // Confirma o email do registo. Não abre sessão: a app faz o login a seguir, com a senha.
+  async confirmarEmail(req, res) {
+    try {
+      const { email, codigo } = req.body ?? {};
+      if (!email || !codigo) {
+        return res.status(400).json({ erro: "email e codigo são obrigatórios" });
+      }
+
+      const usuario =
+        typeof email === "string"
+          ? await Usuario.findOne({ where: { email: normalizarEmail(email) } })
+          : null;
+
+      // mesma resposta para email desconhecido, conta já confirmada, código errado, expirado ou usado
+      let valido = false;
+      if (usuario && !usuario.emailConfirmado()) {
+        valido = (await ConfirmacaoEmail.consumir(usuario, String(codigo), usuario.email)) !== null;
+      } else {
+        await bcrypt.compare("000000", HASH_FALSO); // gasta tempo parecido
+      }
+      if (!valido) {
+        return res.status(400).json({ erro: ERRO_CODIGO });
+      }
+
+      await usuario.confirmarEmail();
+      return res.json({ mensagem: "Email confirmado. Já podes entrar." });
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // POST /auth/reenviar-confirmacao   { email }   (público)
+  // responde sempre o mesmo, exista a conta ou não, para não revelar quem tem conta
+  async reenviarConfirmacao(req, res) {
+    try {
+      const { email } = req.body ?? {};
+      if (!email || typeof email !== "string") {
+        return res.status(400).json({ erro: "email é obrigatório" });
+      }
+
+      const usuario = await Usuario.findOne({ where: { email: normalizarEmail(email) } });
+      if (usuario && !usuario.emailConfirmado()) {
+        await enviarConfirmacao(usuario, usuario.email); // não envia se pedido há menos de 1 min
+      } else {
+        await bcrypt.hash("tempo-equivalente", SALT_ROUNDS); // gasta tempo parecido
+      }
+
+      return res.json({ mensagem: MENSAGEM_CONFIRMACAO, validade_minutos: VALIDADE_MINUTOS });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ erro: "Erro interno do servidor" });
@@ -112,6 +181,8 @@ class AuthController {
 
       await usuario.definirSenha(await bcrypt.hash(nova_senha, SALT_ROUNDS));
       await RedefinicaoSenha.limpar(usuario);
+      // o código chegou ao email dela: isso prova o acesso, por isso também confirma o email
+      if (!usuario.emailConfirmado()) await usuario.confirmarEmail();
 
       return res.json({ mensagem: "Senha redefinida. Já podes entrar com a nova senha." });
     } catch (error) {

@@ -6,6 +6,8 @@ import {
   limiteEsqueciSenha,
   limiteRedefinirSenha,
   limiteRefresh,
+  limiteReenviarConfirmacao,
+  limiteConfirmarEmail,
 } from "../middlewares/limitador.js";
 
 const router = Router();
@@ -14,6 +16,8 @@ const router = Router();
 router.post("/login", limiteLogin, AuthController.login);
 router.post("/esqueci-senha", limiteEsqueciSenha, AuthController.esqueciSenha);
 router.post("/redefinir-senha", limiteRedefinirSenha, AuthController.redefinirSenha);
+router.post("/confirmar-email", limiteConfirmarEmail, AuthController.confirmarEmail);
+router.post("/reenviar-confirmacao", limiteReenviarConfirmacao, AuthController.reenviarConfirmacao);
 router.post("/refresh", limiteRefresh, AuthController.refresh);
 router.post("/logout", limiteRefresh, AuthController.logout);
 

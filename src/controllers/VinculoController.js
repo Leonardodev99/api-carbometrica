@@ -99,7 +99,11 @@ class VinculoController {
       }
 
       const outro = await Usuario.findOne({
-        where: { email: email.trim().toLowerCase(), papel: alvo.papel },
+        where: {
+          email: email.trim().toLowerCase(),
+          papel: alvo.papel,
+          email_confirmado_em: { [Op.ne]: null },
+        },
         attributes: ATRIBUTOS_DO_OUTRO,
       });
       // mesma resposta para "não existe" e "existe mas não é um(a) {nutricionista|paciente}"

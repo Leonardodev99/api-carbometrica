@@ -84,6 +84,12 @@ export default class Usuario extends Model {
             return nome ? urlPublica(`/images/${nome}`) : null;
           },
         },
+        // quando provou que o email é dela; null = por confirmar (não consegue entrar)
+        email_confirmado_em: {
+          type: DataTypes.DATE,
+          allowNull: true,
+          defaultValue: null, // para a conta acabada de criar já trazer o campo (null) na resposta
+        },
         criado_em: {
           type: DataTypes.DATE,
           allowNull: false,
@@ -122,6 +128,19 @@ export default class Usuario extends Model {
     });
     this.hasMany(models.Vinculo, { foreignKey: "paciente_id", as: "vinculosComoPaciente" });
     this.hasMany(models.Dispositivo, { foreignKey: "usuario_id", as: "dispositivos" });
+    this.hasMany(models.ConfirmacaoEmail, { foreignKey: "usuario_id", as: "confirmacoesEmail" });
+  }
+
+  emailConfirmado() {
+    return this.email_confirmado_em !== null;
+  }
+
+  // Marca o email como confirmado. `novoEmail` (troca de email) substitui o endereço.
+  async confirmarEmail(novoEmail) {
+    return this.update({
+      ...(novoEmail && { email: novoEmail }),
+      email_confirmado_em: new Date(),
+    });
   }
 
   podeRevisarIngredientes() {

@@ -62,6 +62,25 @@ export const limiteEsqueciSenha = [
 // Usar o código: 10 por 15 min por IP (cada código já tem o seu limite de 5 tentativas)
 export const limiteRedefinirSenha = criar({ janela: 15 * MINUTO, max: 100, chave: porIp });
 
+// Reenviar o código de confirmação de email (conta todos os pedidos, com ou sem conta):
+//  - 10 por hora por IP
+//  - 5 por hora por email (impede encher a caixa de correio de alguém)
+export const limiteReenviarConfirmacao = [
+  criar({ janela: HORA, max: 10, chave: porIp }),
+  criar({ janela: HORA, max: 5, chave: porEmail }),
+];
+
+// Usar o código de confirmação (rota pública): 100 por 15 min por IP (cada código já tem o seu
+// limite de 5 tentativas)
+export const limiteConfirmarEmail = criar({ janela: 15 * MINUTO, max: 100, chave: porIp });
+
+// Confirmar o novo email na troca de email (usar DEPOIS do auth): 30 por 15 min por usuário
+export const limiteConfirmarNovoEmail = criar({
+  janela: 15 * MINUTO,
+  max: 30,
+  chave: (req) => req.usuario.id,
+});
+
 // Criar conta (rota pública): 10 por hora por IP. Conta todos os pedidos, com sucesso ou não,
 // para travar tanto a criação em massa de contas como o teste de emails ("já existe").
 // O valor é generoso de propósito: várias pessoas na mesma rede (escola, escritório, rede móvel

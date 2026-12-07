@@ -1,5 +1,8 @@
 import Usuario from "../models/Usuario.js";
+import ConfirmacaoEmail from "../models/ConfirmacaoEmail.js";
 import { iniciarSessao } from "../services/SessaoService.js";
+import { VALIDADE_MINUTOS } from "../models/codigoPorEmail.js";
+import { enviarConfirmacao } from "../services/ConfirmacaoEmailService.js";
 import bcrypt from "bcryptjs";
 import { PASTA_IMAGENS } from "../config/multerConfig.js";
 import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
@@ -44,10 +47,34 @@ class UsuarioController {
 
       const senha_hash = await bcrypt.hash(senha, SALT_ROUNDS);
 
-      // papel nunca vem do cliente: o registo público cria sempre "usuario"
-      const usuario = await Usuario.create({ nome, email, senha_hash, papel: "usuario" });
+      // Um email já registado mas NUNCA confirmado não pertence a ninguém ainda (essa conta não
+      // consegue entrar, logo não tem dados): o novo registo substitui-a. Assim ninguém fica sem
+      // poder registar o seu próprio email só porque outra pessoa o usou antes.
+      const pendente =
+        typeof email === "string"
+          ? await Usuario.findOne({
+              where: { email: email.trim().toLowerCase(), email_confirmado_em: null },
+            })
+          : null;
 
-      return res.status(201).json(usuario);
+      let usuario;
+      if (pendente) {
+        await pendente.update({ nome, senha_hash, token_versao: (pendente.token_versao ?? 0) + 1 });
+        usuario = pendente;
+      } else {
+        // papel nunca vem do cliente: o registo público cria sempre "usuario"
+        usuario = await Usuario.create({ nome, email, senha_hash, papel: "usuario" });
+      }
+
+      // a conta só entra na app depois de confirmar o email com o código enviado agora
+      await enviarConfirmacao(usuario, usuario.email);
+
+      return res.status(201).json({
+        ...usuario.toJSON(),
+        mensagem:
+          "Conta criada. Enviámos um código de 6 dígitos para o teu email: confirma-o para entrar.",
+        validade_minutos: VALIDADE_MINUTOS,
+      });
     } catch (error) {
       return tratarErro(error, res);
     }
@@ -90,11 +117,76 @@ class UsuarioController {
       }
 
       const { nome, email } = req.body;
+
+      // Trocar de email:
+      //  - o próprio: o email NÃO muda já. Enviamos um código para o endereço novo e só depois de
+      //    ele ser confirmado (POST /users/me/email/confirmar) é que passa a valer. Assim ninguém
+      //    ativa um email que não é seu, e um erro de escrita não tranca a conta.
+      //  - um admin a mudar o de outra pessoa: muda logo e fica confirmado (o admin responde por isso).
+      let emailNovo = null;
+      if (email !== undefined) {
+        if (typeof email !== "string") {
+          return res.status(400).json({ erro: "email inválido" });
+        }
+        const normalizado = email.trim().toLowerCase();
+        if (normalizado !== usuario.email) emailNovo = normalizado;
+      }
+      const proprio = req.usuario.id === usuario.id;
+
+      if (emailNovo && proprio) {
+        await Usuario.build({ email: emailNovo }).validate({ fields: ["email"] }); // formato
+        if (await Usuario.findOne({ where: { email: emailNovo }, attributes: ["id"] })) {
+          return res.status(409).json({ erro: "Email já existe" });
+        }
+      }
+
       await usuario.update({
         ...(nome !== undefined && { nome }),
-        ...(email !== undefined && { email }),
+        ...(emailNovo && !proprio && { email: emailNovo, email_confirmado_em: new Date() }),
       });
 
+      if (emailNovo && proprio) {
+        await enviarConfirmacao(usuario, emailNovo, { troca: true });
+        return res.json({
+          ...usuario.toJSON(),
+          email_pendente: emailNovo,
+          mensagem: "Enviámos um código de 6 dígitos para o novo email: confirma-o para o trocar.",
+          validade_minutos: VALIDADE_MINUTOS,
+        });
+      }
+
+      return res.json(usuario);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
+  // POST /users/me/email/confirmar   { codigo }   (login) — confirma o novo email da troca de email
+  async confirmarNovoEmail(req, res) {
+    try {
+      const { codigo } = req.body ?? {};
+      if (!codigo) {
+        return res.status(400).json({ erro: "codigo é obrigatório" });
+      }
+
+      const usuario = await Usuario.findByPk(req.usuario.id);
+      const registo = await ConfirmacaoEmail.consumir(usuario, String(codigo));
+      if (!registo) {
+        return res
+          .status(400)
+          .json({ erro: "Código inválido ou expirado. Pede a troca de email outra vez." });
+      }
+
+      // entretanto outra conta pode ter ficado com esse email
+      const ocupado = await Usuario.findOne({
+        where: { email: registo.email },
+        attributes: ["id"],
+      });
+      if (ocupado && ocupado.id !== usuario.id) {
+        return res.status(409).json({ erro: "Email já existe" });
+      }
+
+      await usuario.confirmarEmail(registo.email);
       return res.json(usuario);
     } catch (error) {
       return tratarErro(error, res);

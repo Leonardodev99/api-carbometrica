@@ -6,7 +6,11 @@ import { uploadImagem } from "../middlewares/upload.js";
 import auth from "../middlewares/auth.js";
 import exigirPapel from "../middlewares/papel.js";
 import { proprioOuAdmin } from "../middlewares/acesso.js";
-import { limiteRegisto, limiteDispositivo } from "../middlewares/limitador.js";
+import {
+  limiteRegisto,
+  limiteDispositivo,
+  limiteConfirmarNovoEmail,
+} from "../middlewares/limitador.js";
 import DispositivoController from "../controllers/DispositivoController.js";
 
 const router = Router();
@@ -16,6 +20,12 @@ router.post("/", limiteRegisto, UsuarioController.store);
 
 // ações pessoais: "me" é o utilizador do token (não há id para enviar nem para falsificar).
 // Têm de vir ANTES das rotas /:id, senão o Express trataria "me" como um id.
+router.post(
+  "/me/email/confirmar",
+  auth,
+  limiteConfirmarNovoEmail,
+  UsuarioController.confirmarNovoEmail,
+);
 router.put("/me/senha", auth, UsuarioController.updatePassword);
 router.post("/me/foto", auth, uploadImagem.single("foto"), UsuarioController.salvarFoto);
 router.delete("/me/foto", auth, UsuarioController.removerFoto);
