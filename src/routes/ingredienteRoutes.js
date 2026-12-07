@@ -17,6 +17,7 @@ router.get("/:id", IngredienteController.show);
 router.get("/:id/calcular", IngredienteController.calcular);
 router.put("/:id", IngredienteController.update);
 router.delete("/:id", IngredienteController.destroy);
+router.post("/:id/resubmeter", IngredienteController.resubmeter); // proponente, se rejeitado
 router.post("/:id/sinonimos", IngredienteController.adicionarSinonimo);
 router.post("/:id/medidas", IngredienteController.adicionarMedida);
 

@@ -230,6 +230,128 @@ describe("curadoria", () => {
   });
 });
 
+describe("resubmeter", () => {
+  const rejeitar = () =>
+    req("POST", `/ingredientes/${feijao.id}/rejeitar`, {
+      token: nut.token,
+      json: { motivo: "Valor duvidoso" },
+    });
+  const resub = (token, json = {}) =>
+    req("POST", `/ingredientes/${feijao.id}/resubmeter`, { token, json });
+
+  it("o dono volta a propor: fica pendente, sem revisor nem motivo", async () => {
+    await rejeitar();
+    const r = await resub(ana.token);
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({
+      status: "pendente",
+      revisado_por: null,
+      motivo_rejeicao: null,
+      proposto_por: ana.usuario.id,
+    });
+    // pendente: o dono volta a poder editar
+    expect(
+      (
+        await req("PUT", `/ingredientes/${feijao.id}`, {
+          token: ana.token,
+          json: { carbo_100g: 22 },
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("aceita correções (só campos permitidos) na mesma operação", async () => {
+    await rejeitar();
+    const r = await resub(ana.token, {
+      carbo_100g: 21,
+      status: "aprovado",
+      proposto_por: rui.usuario.id,
+      revisado_por: adm.usuario.id,
+    });
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({
+      carbo_100g: 21,
+      status: "pendente",
+      proposto_por: ana.usuario.id,
+      revisado_por: null,
+    });
+  });
+
+  it("sem corpo também funciona", async () => {
+    await rejeitar();
+    expect(
+      (await req("POST", `/ingredientes/${feijao.id}/resubmeter`, { token: ana.token })).status,
+    ).toBe(200);
+  });
+
+  it("só o dono: estranho 404, curador 403; admin também não", async () => {
+    await rejeitar();
+    expect((await resub(rui.token)).status).toBe(404);
+    expect((await resub(nut.token)).status).toBe(403);
+    expect((await resub(adm.token)).status).toBe(403);
+    expect((await Ingrediente.findByPk(feijao.id)).status).toBe("rejeitado");
+  });
+
+  it("só se estiver rejeitado: pendente ou aprovado dão 409", async () => {
+    expect((await resub(ana.token)).status).toBe(409); // pendente
+    await req("POST", `/ingredientes/${feijao.id}/aprovar`, { token: nut.token, json: {} });
+    expect((await resub(ana.token)).status).toBe(409); // aprovado
+  });
+
+  it("sem login 401; id inexistente 404", async () => {
+    expect((await req("POST", `/ingredientes/${feijao.id}/resubmeter`, { json: {} })).status).toBe(
+      401,
+    );
+    expect(
+      (await req("POST", "/ingredientes/99999999/resubmeter", { token: ana.token, json: {} }))
+        .status,
+    ).toBe(404);
+  });
+
+  it("colisão com outro aprovado/pendente igual: 409 e continua rejeitado", async () => {
+    await rejeitar();
+    await req("POST", "/ingredientes", {
+      token: rui.token,
+      json: { nome_principal: "Feijão", carbo_100g: 20, categoria_id: cat.categoria.id },
+    });
+    const r = await resub(ana.token);
+    expect(r.status).toBe(409);
+    const atual = await Ingrediente.findByPk(feijao.id);
+    expect(atual.status).toBe("rejeitado");
+    expect(atual.motivo_rejeicao).toBe("Valor duvidoso");
+  });
+
+  it("correção que dá colisão: 409 sem gravar a correção; correção válida passa", async () => {
+    await rejeitar();
+    await req("POST", "/ingredientes", {
+      token: rui.token,
+      json: { nome_principal: "Feijão", carbo_100g: 20, categoria_id: cat.categoria.id },
+    });
+    const mudar = await resub(ana.token, { nome_principal: "Feijão", carbo_100g: 30 });
+    expect(mudar.status).toBe(409);
+    expect(Number((await Ingrediente.findByPk(feijao.id)).carbo_100g)).toBe(20);
+    expect((await resub(ana.token, { nome_principal: "Feijão preto" })).status).toBe(200);
+  });
+
+  it("dados inválidos nas correções: 400 e nada muda", async () => {
+    await rejeitar();
+    const r = await resub(ana.token, { carbo_100g: -5 });
+    expect([400]).toContain(r.status);
+    expect((await Ingrediente.findByPk(feijao.id)).status).toBe("rejeitado");
+  });
+
+  it("pode ser rejeitado outra vez e voltar a submeter", async () => {
+    await rejeitar();
+    await resub(ana.token);
+    const r2 = await req("POST", `/ingredientes/${feijao.id}/rejeitar`, {
+      token: nut.token,
+      json: { motivo: "Ainda duvidoso" },
+    });
+    expect(r2.corpo.motivo_rejeicao).toBe("Ainda duvidoso");
+    expect((await resub(ana.token)).status).toBe(200);
+  });
+});
+
 describe("imagem", () => {
   it("recusados não gravam; curador grava e remove", async () => {
     expect(

@@ -263,6 +263,21 @@ export default class Ingrediente extends Model {
     return this.save();
   }
 
+  // resubmeter(correcoes): o proponente volta a propor um ingrediente rejeitado.
+  // Só um "rejeitado" pode voltar a "pendente"; a revisão e o motivo anteriores
+  // são limpos. As correções e o novo estado vão num único UPDATE (atómico):
+  // se colidir com outro ingrediente aprovado/pendente, nada fica gravado.
+  async resubmeter(correcoes = {}) {
+    if (this.status !== "rejeitado") {
+      throw new Error("Só um ingrediente rejeitado pode ser submetido de novo");
+    }
+    this.set(correcoes);
+    this.status = "pendente";
+    this.revisado_por = null;
+    this.motivo_rejeicao = null;
+    return this.save();
+  }
+
   estaAprovado() {
     return this.status === "aprovado";
   }

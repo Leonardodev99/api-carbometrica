@@ -296,6 +296,30 @@ class IngredienteController {
     }
   }
 
+  // POST /ingredientes/:id/resubmeter   [corpo opcional com correções]
+  // só o proponente, e só enquanto "rejeitado": volta a "pendente" para nova revisão.
+  // Quem não vê o ingrediente recebe 404; quem vê mas não é o proponente, 403.
+  async resubmeter(req, res) {
+    try {
+      const ingrediente = await carregarVisivel(req, res);
+      if (!ingrediente) return undefined;
+      if (ingrediente.proposto_por !== req.usuario.id) {
+        return res.status(403).json({
+          erro: "Só o proponente pode submeter de novo um ingrediente rejeitado",
+        });
+      }
+      if (ingrediente.status !== "rejeitado") {
+        return res.status(409).json({
+          erro: "Só um ingrediente rejeitado pode ser submetido de novo",
+        });
+      }
+      await ingrediente.resubmeter(extrairDados(req.body ?? {}));
+      return res.json(ingrediente);
+    } catch (error) {
+      return tratarErro(error, res);
+    }
+  }
+
   // POST /ingredientes/:id/aprovar   (só admin ou nutricionista; o revisor é quem faz o pedido)
   async aprovar(req, res) {
     try {
