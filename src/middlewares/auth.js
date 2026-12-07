@@ -11,7 +11,11 @@ export default async function auth(req, res, next) {
   }
 
   try {
-    const { id, tv = 0 } = jwt.verify(token, process.env.TOKEN_SECRET, {
+    const {
+      id,
+      tv = 0,
+      sid,
+    } = jwt.verify(token, process.env.TOKEN_SECRET, {
       algorithms: ["HS256"],
     });
 
@@ -28,6 +32,8 @@ export default async function auth(req, res, next) {
     }
 
     req.usuario = usuario;
+    // a sessão (dispositivo) deste token; null nos tokens emitidos antes de existir
+    req.sessaoId = typeof sid === "string" ? sid : null;
     return next();
   } catch (error) {
     if (error.name === "TokenExpiredError") {

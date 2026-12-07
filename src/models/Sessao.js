@@ -113,7 +113,7 @@ export default class Sessao extends Model {
     if (!novo) return null;
 
     await this.limparExpiradas(usuario.id);
-    return { usuario, refresh_token: novo.token };
+    return { usuario, refresh_token: novo.token, familia_id: sessao.familia_id };
   }
 
   // Revoga todos os tokens de uma família (logout, ou reutilização detetada).
@@ -131,6 +131,73 @@ export default class Sessao extends Model {
     if (!sessao) return false;
     await this.revogarFamilia(sessao.familia_id);
     return true;
+  }
+
+  // As sessões ATIVAS do usuário: uma por dispositivo (família), a mais recente primeiro.
+  // Ativa = o último refresh token da família ainda não foi usado, nem revogado, nem expirou, e é
+  // da versão de sessão atual (se a senha mudou, a sessão já morreu mesmo sem estar revogada).
+  // Devolve { id (= familia_id), user_agent, entrou_em, ultima_renovacao_em, expira_em }.
+  static async ativasDoUsuario(usuario, agora = new Date()) {
+    const cabecas = await this.findAll({
+      where: {
+        usuario_id: usuario.id,
+        usado_em: null,
+        revogado_em: null,
+        expira_em: { [Op.gt]: agora },
+        token_versao: usuario.token_versao ?? 0,
+      },
+      order: [["criado_em", "DESC"]],
+    });
+    if (cabecas.length === 0) return [];
+
+    // o início de cada sessão é o primeiro token da família (o do login)
+    const inicios = await this.findAll({
+      where: { usuario_id: usuario.id, familia_id: { [Op.in]: cabecas.map((c) => c.familia_id) } },
+      attributes: [
+        "familia_id",
+        [this.sequelize.fn("MIN", this.sequelize.col("criado_em")), "inicio"],
+      ],
+      group: ["familia_id"],
+      raw: true,
+    });
+    const inicioDe = new Map(inicios.map((i) => [i.familia_id, new Date(i.inicio)]));
+
+    return cabecas.map((c) => ({
+      id: c.familia_id,
+      user_agent: c.user_agent,
+      entrou_em: inicioDe.get(c.familia_id) ?? c.criado_em,
+      ultima_renovacao_em: c.criado_em,
+      expira_em: c.expira_em,
+    }));
+  }
+
+  // Termina UMA sessão ativa do usuário (a família inteira). Devolve true, ou false se o usuário
+  // não tem nenhuma sessão ativa com esse id (inexistente, já terminada, ou de outra pessoa).
+  static async terminarDoUsuario(usuario, familia_id) {
+    const ativas = await this.ativasDoUsuario(usuario);
+    if (!ativas.some((a) => a.id === familia_id)) return false;
+    await this.update(
+      { revogado_em: new Date() },
+      { where: { usuario_id: usuario.id, familia_id, revogado_em: null } },
+    );
+    return true;
+  }
+
+  // Termina todas as sessões ativas do usuário, menos `exceto` (a atual). Devolve quantas.
+  static async terminarOutras(usuario, exceto) {
+    const outras = (await this.ativasDoUsuario(usuario)).filter((a) => a.id !== exceto);
+    if (outras.length === 0) return 0;
+    await this.update(
+      { revogado_em: new Date() },
+      {
+        where: {
+          usuario_id: usuario.id,
+          familia_id: { [Op.in]: outras.map((o) => o.id) },
+          revogado_em: null,
+        },
+      },
+    );
+    return outras.length;
   }
 
   // Apaga as linhas já expiradas do usuário (as usadas ficam até expirar: servem para detetar reutilização).

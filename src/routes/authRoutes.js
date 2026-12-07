@@ -24,5 +24,8 @@ router.post("/logout", limiteRefresh, AuthController.logout);
 // precisa de token
 router.get("/me", auth, AuthController.me);
 router.post("/logout-todos", auth, AuthController.logoutTodos);
+router.get("/sessoes", auth, AuthController.sessoes);
+router.delete("/sessoes", auth, AuthController.terminarOutrasSessoes);
+router.delete("/sessoes/:id", auth, AuthController.terminarSessao);
 
 export default router;

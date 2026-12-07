@@ -207,7 +207,7 @@ class AuthController {
       }
 
       return res.json({
-        token: gerarToken(renovada.usuario),
+        token: gerarToken(renovada.usuario, renovada.familia_id),
         refresh_token: renovada.refresh_token,
       });
     } catch (error) {
@@ -239,6 +239,46 @@ class AuthController {
       // sem sessões, sem push: a app volta a registar o aparelho no próximo login
       await Dispositivo.destroy({ where: { usuario_id: req.usuario.id } });
       return res.status(204).end();
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // GET /auth/sessoes   (precisa de token) — os dispositivos com sessão aberta (só os do próprio)
+  async sessoes(req, res) {
+    try {
+      const ativas = await Sessao.ativasDoUsuario(req.usuario);
+      return res.json(ativas.map((s) => ({ ...s, atual: s.id === req.sessaoId })));
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // DELETE /auth/sessoes/:id   (precisa de token) — termina uma sessão (pode ser a atual)
+  // 404 se o id não é de uma sessão ativa DESTA pessoa (nunca se distingue "não existe" de "é de outra")
+  async terminarSessao(req, res) {
+    try {
+      const terminada = await Sessao.terminarDoUsuario(req.usuario, req.params.id);
+      if (!terminada) return res.status(404).json({ erro: "Sessão não encontrada" });
+      return res.status(204).end();
+    } catch (error) {
+      console.error(error);
+      return res.status(500).json({ erro: "Erro interno do servidor" });
+    }
+  }
+
+  // DELETE /auth/sessoes   (precisa de token) — termina todas as sessões menos a atual
+  async terminarOutrasSessoes(req, res) {
+    try {
+      // sem saber qual é a atual (token emitido antes desta função existir) não se arrisca a
+      // terminá-la sem querer: pede-se um novo login
+      if (!req.sessaoId) {
+        return res.status(400).json({ erro: "Entra novamente para usar esta função" });
+      }
+      const terminadas = await Sessao.terminarOutras(req.usuario, req.sessaoId);
+      return res.json({ terminadas });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ erro: "Erro interno do servidor" });
