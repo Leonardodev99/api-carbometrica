@@ -2,7 +2,7 @@ import { Op } from "sequelize";
 import Usuario from "../models/Usuario.js";
 import Vinculo from "../models/Vinculo.js";
 import VinculoEvento, { TIPOS_EVENTO } from "../models/VinculoEvento.js";
-import { notificarConvite } from "../services/PushService.js";
+import { notificarConvite, notificarVinculo } from "../services/PushService.js";
 
 const LIMITE_POR_PAGINA = 20;
 const LIMITE_MAXIMO = 100;
@@ -123,6 +123,13 @@ class VinculoController {
         await Vinculo.sequelize.transaction(async (transaction) => {
           await existente.update({ status: "ativo", aceito_em: new Date() }, { transaction });
           await registarEvento(existente, "aceite", req.usuario.id, transaction);
+        });
+        // quem tinha convidado primeiro fica a saber que o convite foi aceite
+        notificarVinculo({
+          tipo: "aceite",
+          vinculoId: existente.id,
+          destinatarioId: outro.id,
+          ator: req.usuario,
         });
         return res.status(200).json(apresentar(existente, req.usuario.id, outro));
       }
@@ -263,6 +270,12 @@ class VinculoController {
       });
       const outro =
         vinculo.nutricionista_id === req.usuario.id ? vinculo.paciente : vinculo.nutricionista;
+      notificarVinculo({
+        tipo: "aceite",
+        vinculoId: vinculo.id,
+        destinatarioId: vinculo.convidado_por,
+        ator: req.usuario,
+      });
       return res.json(apresentar(vinculo, req.usuario.id, outro));
     } catch (error) {
       return tratarErro(error, res);
@@ -284,6 +297,17 @@ class VinculoController {
       await Vinculo.sequelize.transaction(async (transaction) => {
         await registarEvento(vinculo, tipo, req.usuario.id, transaction);
         await vinculo.destroy({ transaction });
+      });
+      // recusado: avisa quem convidou; terminado: avisa a outra parte; cancelado: ninguém
+      const outraParte =
+        vinculo.nutricionista_id === req.usuario.id
+          ? vinculo.paciente_id
+          : vinculo.nutricionista_id;
+      notificarVinculo({
+        tipo,
+        vinculoId: vinculo.id,
+        destinatarioId: outraParte,
+        ator: req.usuario,
       });
       return res.status(204).send();
     } catch (error) {

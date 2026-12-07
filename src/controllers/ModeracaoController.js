@@ -1,6 +1,7 @@
 import { Op, fn, col, literal } from "sequelize";
 import Receita from "../models/Receita.js";
 import DenunciaReceita from "../models/DenunciaReceita.js";
+import { notificarModeracao } from "../services/PushService.js";
 
 // Moderação das receitas públicas (só o admin; ver as rotas). O modelo é "depois de publicar":
 // a receita fica pública logo, e o admin pode ocultá-la com um motivo. A autora mantém a receita.
@@ -218,6 +219,7 @@ class ModeracaoController {
           transaction,
         });
       });
+      notificarModeracao({ tipo: "ocultada", receita, adminId: req.usuario.id });
       return res.json({
         id: receita.id,
         publica: receita.publica,
@@ -239,6 +241,7 @@ class ModeracaoController {
         return res.status(409).json({ erro: "Esta receita não está ocultada" });
       }
       await receita.restaurar();
+      notificarModeracao({ tipo: "restaurada", receita, adminId: req.usuario.id });
       return res.json({ id: receita.id, publica: receita.publica, moderacao: null });
     } catch (error) {
       return tratarErro(error, res);

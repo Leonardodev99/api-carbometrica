@@ -5,6 +5,7 @@ import Receita from "../models/Receita.js";
 import ReceitaIngrediente from "../models/ReceitaIngrediente.js";
 import PerfilSaude from "../models/PerfilSaude.js";
 import DenunciaReceita from "../models/DenunciaReceita.js";
+import { notificarDenuncia } from "../services/PushService.js";
 
 // o cliente nunca envia totais calculados, nem "publica" (usa /publicar)
 const CAMPOS_PERMITIDOS = ["nome", "descricao", "modo_preparo", "num_porcoes", "peso_final_g"];
@@ -342,7 +343,7 @@ class ReceitaController {
   async denunciar(req, res) {
     try {
       const receita = await Receita.findByPk(req.params.id, {
-        attributes: ["id", "usuario_id", "publica"],
+        attributes: ["id", "nome", "usuario_id", "publica"],
       });
       // só se denuncia o que se pode ver: privadas (e ocultadas) respondem como se não existissem
       if (!receita || !receita.publica) {
@@ -352,6 +353,11 @@ class ReceitaController {
         return res.status(409).json({ erro: "Não podes denunciar a tua própria receita" });
       }
 
+      // os admins são avisados na primeira denúncia aberta de uma receita (as seguintes entram na
+      // fila mas não geram mais avisos, para não os encher de notificações)
+      const abertasAntes = await DenunciaReceita.count({
+        where: { receita_id: receita.id, status: "aberta" },
+      });
       const { estado } = await DenunciaReceita.registar(
         receita.id,
         req.usuario.id,
@@ -360,6 +366,7 @@ class ReceitaController {
       if (estado === "repetida") {
         return res.status(409).json({ erro: "Já denunciaste esta receita" });
       }
+      if (abertasAntes === 0) notificarDenuncia({ receita });
       return res.status(estado === "criada" ? 201 : 200).json({ mensagem: "Denúncia registada" });
     } catch (error) {
       return tratarErro(error, res);
