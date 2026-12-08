@@ -1,4 +1,5 @@
 import FonteDados, { NIVEIS_CONFIANCA } from "../models/FonteDados.js";
+import { lerPaginacao, respostaPaginada } from "../utils/paginacao.js";
 
 const CAMPOS_PERMITIDOS = ["nome", "referencia", "ano", "nivel_confianca"];
 
@@ -64,11 +65,14 @@ class FonteDadosController {
         where.nivel_confianca = nivel_confianca;
       }
 
-      const fontes = await FonteDados.findAll({
+      const paginacao = lerPaginacao(req.query, { padrao: 50, maximo: 100 });
+      const resultado = await FonteDados.findAndCountAll({
         where,
         order: [["nome", "ASC"]],
+        limit: paginacao.limit,
+        offset: paginacao.offset,
       });
-      return res.json(fontes);
+      return res.json(respostaPaginada(resultado, paginacao));
     } catch (error) {
       return tratarErro(error, res);
     }

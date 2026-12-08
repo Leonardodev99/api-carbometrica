@@ -1,4 +1,5 @@
 import CategoriaIngrediente from "../models/CategoriaIngrediente.js";
+import { lerPaginacao, respostaPaginada } from "../utils/paginacao.js";
 
 function tratarErro(error, res) {
   if (error.name === "SequelizeUniqueConstraintError") {
@@ -36,13 +37,16 @@ class CategoriaIngredienteController {
     }
   }
 
-  // GET /categorias
+  // GET /categorias?page=&limit=   → { total, pagina, paginas, dados } (50 por página, máximo 100)
   async index(req, res) {
     try {
-      const categorias = await CategoriaIngrediente.findAll({
+      const paginacao = lerPaginacao(req.query, { padrao: 50, maximo: 100 });
+      const resultado = await CategoriaIngrediente.findAndCountAll({
         order: [["nome", "ASC"]],
+        limit: paginacao.limit,
+        offset: paginacao.offset,
       });
-      return res.json(categorias);
+      return res.json(respostaPaginada(resultado, paginacao));
     } catch (error) {
       return tratarErro(error, res);
     }
