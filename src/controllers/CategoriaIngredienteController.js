@@ -65,15 +65,20 @@ class CategoriaIngredienteController {
     }
   }
 
-  // GET /categorias/:id/ingredientes — usa listarIngredientes() (só aprovados)
+  // GET /categorias/:id/ingredientes?page=&limit=   (só aprovados)
+  //   → { total, pagina, paginas, dados } (20 por página, máximo 100, como /ingredientes)
   async ingredientes(req, res) {
     try {
       const categoria = await CategoriaIngrediente.findByPk(req.params.id);
       if (!categoria) {
         return res.status(404).json({ erro: "Categoria não encontrada" });
       }
-      const ingredientes = await categoria.listarIngredientes();
-      return res.json(ingredientes);
+      const paginacao = lerPaginacao(req.query, { padrao: 20, maximo: 100 });
+      const [count, rows] = await Promise.all([
+        categoria.contarIngredientes(),
+        categoria.listarIngredientes({ limit: paginacao.limit, offset: paginacao.offset }),
+      ]);
+      return res.json(respostaPaginada({ count, rows }, paginacao));
     } catch (error) {
       return tratarErro(error, res);
     }

@@ -43,11 +43,22 @@ export default class CategoriaIngrediente extends Model {
     });
   }
 
-  // listarIngredientes(): devolve os ingredientes aprovados desta categoria
-  async listarIngredientes() {
+  // listarIngredientes(): devolve os ingredientes aprovados desta categoria, por ordem alfabética.
+  // Sem argumentos devolve todos; com { limit, offset } devolve só uma página. O desempate pelo id
+  // garante que duas páginas seguidas nunca repetem nem saltam um ingrediente com o mesmo nome.
+  async listarIngredientes({ limit, offset = 0 } = {}) {
     return this.getIngredientes({
       where: { status: "aprovado" },
-      order: [["nome_principal", "ASC"]],
+      order: [
+        ["nome_principal", "ASC"],
+        ["id", "ASC"],
+      ],
+      ...(limit !== undefined && { limit, offset }),
     });
+  }
+
+  // contarIngredientes(): quantos ingredientes aprovados tem (o total das páginas)
+  async contarIngredientes() {
+    return this.countIngredientes({ where: { status: "aprovado" } });
   }
 }

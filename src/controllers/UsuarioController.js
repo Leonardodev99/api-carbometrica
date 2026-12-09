@@ -4,6 +4,7 @@ import { iniciarSessao } from "../services/SessaoService.js";
 import { VALIDADE_MINUTOS } from "../models/codigoPorEmail.js";
 import { enviarConfirmacao } from "../services/ConfirmacaoEmailService.js";
 import bcrypt from "bcryptjs";
+import { lerPaginacao, respostaPaginada } from "../utils/paginacao.js";
 import { PASTA_IMAGENS } from "../config/multerConfig.js";
 import { descartarCaminho, ehImagemValida, removerFicheiro } from "../utils/arquivos.js";
 
@@ -87,14 +88,21 @@ class UsuarioController {
     }
   }
 
-  // GET /users — só admin
+  // GET /users?page=&limit= — só admin → { total, pagina, paginas, dados } (20 por página, máximo 100)
   async index(req, res) {
     try {
-      const usuarios = await Usuario.findAll({
+      const paginacao = lerPaginacao(req.query, { padrao: 20, maximo: 100 });
+      const resultado = await Usuario.findAndCountAll({
         attributes: { exclude: ["senha_hash"] },
-        order: [["criado_em", "DESC"]],
+        // o id desempata contas criadas no mesmo instante: as páginas não repetem nem saltam ninguém
+        order: [
+          ["criado_em", "DESC"],
+          ["id", "ASC"],
+        ],
+        limit: paginacao.limit,
+        offset: paginacao.offset,
       });
-      return res.json(usuarios);
+      return res.json(respostaPaginada(resultado, paginacao));
     } catch (error) {
       return tratarErro(error, res);
     }
